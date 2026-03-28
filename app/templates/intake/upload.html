@@ -12,7 +12,7 @@
         hx-target="#form-container"
         hx-swap="innerHTML"
         hx-encoding="multipart/form-data"
-        hx-indicator="#spinner">
+        hx-indicator="#progress-indicator">
 
     <div class="drop-zone" id="drop-zone">
       <input type="file" name="file" id="file-input"
@@ -24,15 +24,17 @@
       <p id="selected-filename" style="margin-top:.5rem;font-weight:600;color:#4f46e5;"></p>
     </div>
 
-    <div id="spinner" class="htmx-indicator">
-      <div class="spinner"></div>
-      <span>LLMが書類を解析中...</span>
-    </div>
-
     <div class="form-actions" style="margin-top:1.25rem;">
       <button type="submit" class="btn btn-primary">フォームを生成</button>
     </div>
   </form>
+
+  <div id="progress-indicator" class="progress-indicator htmx-indicator">
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill"></div>
+    </div>
+    <p class="progress-label">LLMが書類を解析中<span class="dots"></span></p>
+  </div>
 </div>
 
 <div id="form-container" style="margin-top:1.5rem;"></div>
