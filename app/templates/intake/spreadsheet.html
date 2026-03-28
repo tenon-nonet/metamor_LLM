@@ -1,0 +1,132 @@
+{# HTMX partial — swapped into #form-container #}
+<div class="spreadsheet-card" id="spreadsheet-root">
+  <div class="spreadsheet-header">
+    <h2>{{ result.filename }}</h2>
+    <div class="spreadsheet-actions">
+      <button class="btn btn-primary" id="ss-submit-btn">送信</button>
+      <button class="btn btn-secondary"
+              hx-get="/api/v1/intake/"
+              hx-target="#main-content"
+              hx-swap="innerHTML">やり直す</button>
+    </div>
+  </div>
+
+  {# シートコンテンツ #}
+  {% for sheet in result.sheets %}
+  {% set sheet_idx = loop.index0 %}
+  <div class="sheet-content {% if not loop.first %}hidden{% endif %}"
+       id="sheet-{{ sheet_idx }}"
+       data-sheet-name="{{ sheet.name }}">
+    <div class="spreadsheet-wrap">
+      <table class="spreadsheet-table">
+        <thead>
+          <tr>
+            <th class="row-num-cell"></th>
+            {% if sheet.rows %}
+              {% for cell in sheet.rows[0] %}
+              <th class="col-head">{{ loop.index | int | col_letter }}</th>
+              {% endfor %}
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in sheet.rows %}
+          {% set row_idx = loop.index0 %}
+          <tr>
+            <td class="row-num-cell">{{ row_idx + 1 }}</td>
+            {% set is_header = (row_idx == 0) %}
+            {% for cell in row %}
+            <td class="ss-cell {% if is_header %}header-row{% endif %}">
+              <input
+                class="cell-input"
+                type="text"
+                value="{{ cell }}"
+                data-sheet="{{ sheet_idx }}"
+                data-row="{{ row_idx }}"
+                data-col="{{ loop.index0 }}"
+                tabindex="0"
+              >
+            </td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endfor %}
+
+  {# シートタブ #}
+  <div class="sheet-tabs">
+    {% for sheet in result.sheets %}
+    <button class="sheet-tab {% if loop.first %}active{% endif %}"
+            onclick="switchSheet({{ loop.index0 }}, this)">
+      {{ sheet.name }}
+    </button>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+function switchSheet(idx, btn) {
+  document.querySelectorAll('.sheet-content').forEach(el => el.classList.add('hidden'));
+  document.querySelectorAll('.sheet-tab').forEach(el => el.classList.remove('active'));
+  document.getElementById('sheet-' + idx).classList.remove('hidden');
+  btn.classList.add('active');
+}
+
+// セル間の矢印キー・Tabナビゲーション
+document.querySelectorAll('.cell-input').forEach(input => {
+  input.addEventListener('keydown', e => {
+    const tbl = e.target.closest('table');
+    const r = parseInt(e.target.dataset.row);
+    const c = parseInt(e.target.dataset.col);
+    const s = e.target.dataset.sheet;
+    let nr = r, nc = c;
+
+    if (e.key === 'Tab')         { e.preventDefault(); nc = e.shiftKey ? c - 1 : c + 1; }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); nc = c + 1; }
+    else if (e.key === 'ArrowLeft')  { e.preventDefault(); nc = c - 1; }
+    else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); nr = r + 1; }
+    else if (e.key === 'ArrowUp')    { e.preventDefault(); nr = r - 1; }
+    else return;
+
+    const next = tbl.querySelector(
+      `input[data-sheet="${s}"][data-row="${nr}"][data-col="${nc}"]`
+    );
+    if (next) next.focus();
+  });
+});
+
+// 送信: 全シートのデータを収集してPOST
+document.getElementById('ss-submit-btn').addEventListener('click', async () => {
+  const sheets = {};
+  document.querySelectorAll('.sheet-content').forEach(sheetEl => {
+    const name = sheetEl.dataset.sheetName;
+    const rows = {};
+    sheetEl.querySelectorAll('.cell-input').forEach(inp => {
+      const r = inp.dataset.row;
+      if (!rows[r]) rows[r] = {};
+      rows[r][inp.dataset.col] = inp.value;
+    });
+    sheets[name] = Object.values(rows).map(row =>
+      Object.keys(row).sort((a,b) => a-b).map(k => row[k])
+    );
+  });
+
+  const body = {
+    render_mode: 'spreadsheet',
+    title: '{{ result.filename }}',
+    data: {},
+    tables: sheets,
+  };
+
+  const res = await fetch('/api/v1/intake/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
+    body: JSON.stringify(body),
+  });
+  const html = await res.text();
+  document.getElementById('form-container').innerHTML = html;
+});
+</script>

@@ -10,6 +10,8 @@ class UnsupportedFormatError(ValueError):
 class ParseResult:
     text: str
     metadata: dict = field(default_factory=dict)
+    render_mode: str = "document"   # "document" | "spreadsheet"
+    structured: dict | None = None  # spreadsheetモード時のシート/行データ
 
 
 class BaseParser(ABC):

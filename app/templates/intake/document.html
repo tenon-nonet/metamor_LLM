@@ -1,0 +1,145 @@
+{# HTMX partial — swapped into #form-container #}
+<div class="document-card" id="document-root">
+  <div class="document-header">
+    <h2>{{ doc.title }}</h2>
+    <p class="prefill-notice">書類から自動入力しました。内容を確認・修正してから送信してください。</p>
+  </div>
+
+  {% for section in doc.sections %}
+  {% set section_idx = loop.index0 %}
+
+  {% if section.type == "fields" %}
+  <div class="doc-section">
+    {% if section.label %}<h3 class="section-label">{{ section.label }}</h3>{% endif %}
+    <div class="fields-grid">
+      {% for item in section.items %}
+      <div class="doc-field {% if item.value %}prefilled{% endif %}">
+        <label for="field_{{ section_idx }}_{{ item.name }}">
+          {{ item.label }}
+          {% if item.required %}<span class="required">*</span>{% endif %}
+          {% if item.value %}<span class="prefill-badge">自動入力</span>{% endif %}
+        </label>
+        {% if item.type == "textarea" %}
+        <textarea
+          id="field_{{ section_idx }}_{{ item.name }}"
+          data-field-name="{{ item.name }}"
+          {% if item.required %}required{% endif %}
+        >{{ item.value or '' }}</textarea>
+        {% else %}
+        <input
+          type="{{ item.type }}"
+          id="field_{{ section_idx }}_{{ item.name }}"
+          data-field-name="{{ item.name }}"
+          value="{{ item.value or '' }}"
+          {% if item.required %}required{% endif %}
+        >
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif section.type == "table" %}
+  <div class="doc-section">
+    {% if section.label %}<h3 class="section-label">{{ section.label }}</h3>{% endif %}
+    <div class="doc-table-wrap">
+      <table class="doc-table" data-section="{{ section_idx }}" data-label="{{ section.label or '' }}">
+        <thead>
+          <tr>
+            {% for h in section.headers %}
+            <th>{{ h }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in section.rows %}
+          {% set row_idx = loop.index0 %}
+          <tr>
+            {% for cell in row %}
+            <td>
+              <input
+                class="table-cell-input"
+                type="text"
+                value="{{ cell }}"
+                data-section="{{ section_idx }}"
+                data-row="{{ row_idx }}"
+                data-col="{{ loop.index0 }}"
+              >
+            </td>
+            {% endfor %}
+            {# 列数が headers より少ない行を補完 #}
+            {% for _ in range(section.headers | length - row | length) %}
+            <td>
+              <input class="table-cell-input" type="text" value=""
+                data-section="{{ section_idx }}"
+                data-row="{{ row_idx }}"
+                data-col="{{ (row | length) + loop.index0 }}"
+              >
+            </td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% elif section.type == "text" %}
+  <div class="doc-section doc-section--text">
+    {% if section.label %}<h3 class="section-label">{{ section.label }}</h3>{% endif %}
+    <p class="doc-text-content">{{ section.content }}</p>
+  </div>
+  {% endif %}
+
+  {% endfor %}
+
+  <div class="form-actions" style="margin-top:1.5rem;">
+    <button class="btn btn-primary" id="doc-submit-btn">送信</button>
+    <button class="btn btn-secondary"
+            hx-get="/api/v1/intake/"
+            hx-target="#main-content"
+            hx-swap="innerHTML">やり直す</button>
+  </div>
+</div>
+
+<script>
+document.getElementById('doc-submit-btn').addEventListener('click', async () => {
+  // フィールド値を収集
+  const data = {};
+  document.querySelectorAll('[data-field-name]').forEach(el => {
+    data[el.dataset.fieldName] = el.value;
+  });
+
+  // テーブルデータを収集
+  const tables = {};
+  document.querySelectorAll('.doc-table').forEach(tbl => {
+    const label = tbl.dataset.label || ('table_' + tbl.dataset.section);
+    const headers = Array.from(tbl.querySelectorAll('thead th')).map(th => th.textContent.trim());
+    const rowsMap = {};
+    tbl.querySelectorAll('.table-cell-input').forEach(inp => {
+      const r = inp.dataset.row;
+      if (!rowsMap[r]) rowsMap[r] = {};
+      rowsMap[r][inp.dataset.col] = inp.value;
+    });
+    const rows = Object.values(rowsMap).map(row =>
+      Object.keys(row).sort((a,b) => a-b).map(k => row[k])
+    );
+    tables[label] = [headers, ...rows];
+  });
+
+  const body = {
+    render_mode: 'document',
+    title: {{ doc.title | tojson }},
+    data: data,
+    tables: tables,
+  };
+
+  const res = await fetch('/api/v1/intake/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
+    body: JSON.stringify(body),
+  });
+  const html = await res.text();
+  document.getElementById('form-container').innerHTML = html;
+});
+</script>
