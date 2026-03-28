@@ -1,0 +1,110 @@
+{# HTMX partial — swapped into #form-container #}
+<div class="form-card">
+  <h2>{{ schema.form_title }}</h2>
+  <p class="description">{{ schema.form_description }}</p>
+
+  <form hx-post="/api/v1/intake/submit"
+        hx-target="#form-container"
+        hx-swap="innerHTML"
+        hx-ext="json-enc">
+
+    {# Hidden: full schema for server-side re-validation #}
+    <input type="hidden" name="_schema_json" value="{{ schema.model_dump_json() | e }}">
+
+    {% set ns = namespace(current_section=None, open_fieldset=False) %}
+
+    {% for field in schema.fields %}
+
+      {# Section grouping #}
+      {% if field.section and field.section != ns.current_section %}
+        {% if ns.open_fieldset %}</fieldset>{% endif %}
+        {% set ns.current_section = field.section %}
+        {% set ns.open_fieldset = True %}
+        <fieldset><legend>{{ field.section }}</legend>
+      {% elif not field.section and ns.open_fieldset %}
+        </fieldset>
+        {% set ns.open_fieldset = False %}
+        {% set ns.current_section = None %}
+      {% endif %}
+
+      <div class="field-group">
+        {% if field.type != "checkbox" %}
+          <label for="{{ field.name }}">
+            {{ field.label }}
+            {% if field.required %}<span class="required">*</span>{% endif %}
+          </label>
+        {% endif %}
+
+        {% if field.type == "textarea" %}
+          <textarea id="{{ field.name }}" name="{{ field.name }}"
+            placeholder="{{ field.placeholder or '' }}"
+            {% if field.required %}required{% endif %}
+            {% if field.validation.max_length %}maxlength="{{ field.validation.max_length }}"{% endif %}
+          ></textarea>
+
+        {% elif field.type == "select" %}
+          <select id="{{ field.name }}" name="{{ field.name }}"
+            {% if field.required %}required{% endif %}>
+            <option value="">-- 選択してください --</option>
+            {% for opt in field.options %}
+              <option value="{{ opt }}">{{ opt }}</option>
+            {% endfor %}
+          </select>
+
+        {% elif field.type == "checkbox" %}
+          <div class="checkbox-wrapper">
+            <input type="checkbox" id="{{ field.name }}" name="{{ field.name }}" value="true">
+            <label for="{{ field.name }}">
+              {{ field.label }}
+              {% if field.required %}<span class="required">*</span>{% endif %}
+            </label>
+          </div>
+
+        {% else %}
+          <input type="{{ field.type }}"
+            id="{{ field.name }}" name="{{ field.name }}"
+            placeholder="{{ field.placeholder or '' }}"
+            {% if field.required %}required{% endif %}
+            {% if field.validation.min_length %}minlength="{{ field.validation.min_length }}"{% endif %}
+            {% if field.validation.max_length %}maxlength="{{ field.validation.max_length }}"{% endif %}
+            {% if field.validation.min is not none %}min="{{ field.validation.min }}"{% endif %}
+            {% if field.validation.max is not none %}max="{{ field.validation.max }}"{% endif %}
+            {% if field.validation.pattern %}pattern="{{ field.validation.pattern }}"{% endif %}
+          >
+        {% endif %}
+      </div>
+
+    {% endfor %}
+
+    {% if ns.open_fieldset %}</fieldset>{% endif %}
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">送信</button>
+      <button type="button" class="btn btn-secondary"
+              hx-get="/api/v1/intake/"
+              hx-target="#main-content"
+              hx-swap="innerHTML">やり直す</button>
+    </div>
+  </form>
+</div>
+
+<script>
+  // Build FormSubmission JSON from form data before HTMX sends it
+  document.querySelector('[hx-post="/api/v1/intake/submit"]').addEventListener('htmx:configRequest', function(evt) {
+    const form = evt.target;
+    const schemaJson = form.querySelector('[name="_schema_json"]').value;
+    const schema = JSON.parse(schemaJson);
+
+    const formData = new FormData(form);
+    const values = {};
+    for (const [key, value] of formData.entries()) {
+      if (key !== '_schema_json') values[key] = value;
+    }
+    // Handle unchecked checkboxes
+    schema.fields.filter(f => f.type === 'checkbox').forEach(f => {
+      if (!(f.name in values)) values[f.name] = false;
+    });
+
+    evt.detail.parameters = { form_schema: schema, values: values };
+  });
+</script>

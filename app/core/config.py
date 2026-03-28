@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = 8000
 
+    # 書類取り込み設定
+    upload_dir: str = "uploads"
+    max_upload_bytes: int = 20 * 1024 * 1024  # 20MB
+    intake_max_text_chars: int = 12000
+    tesseract_cmd: str = "tesseract"
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

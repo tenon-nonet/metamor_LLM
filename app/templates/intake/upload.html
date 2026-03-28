@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}書類アップロード — metamor-LLM{% endblock %}
+
+{% block content %}
+<div class="upload-card">
+  <h2>書類をアップロード</h2>
+  <p>ファイルをアップロードすると、LLMが内容を解析して入力フォームを自動生成します。</p>
+
+  <form id="upload-form"
+        hx-post="/api/v1/intake/analyze"
+        hx-target="#form-container"
+        hx-swap="innerHTML"
+        hx-encoding="multipart/form-data"
+        hx-indicator="#spinner">
+
+    <div class="drop-zone" id="drop-zone">
+      <input type="file" name="file" id="file-input"
+             accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.tiff,.bmp,.webp,.csv,.txt">
+      <label for="file-input">
+        <span>ファイルを選択</span> またはここにドラッグ＆ドロップ
+      </label>
+      <p class="file-types">対応形式: PDF / Word / Excel / PowerPoint / 画像 / CSV / テキスト</p>
+      <p id="selected-filename" style="margin-top:.5rem;font-weight:600;color:#4f46e5;"></p>
+    </div>
+
+    <div id="spinner" class="htmx-indicator">
+      <div class="spinner"></div>
+      <span>LLMが書類を解析中...</span>
+    </div>
+
+    <div class="form-actions" style="margin-top:1.25rem;">
+      <button type="submit" class="btn btn-primary">フォームを生成</button>
+    </div>
+  </form>
+</div>
+
+<div id="form-container" style="margin-top:1.5rem;"></div>
+
+<script>
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const filenameDisplay = document.getElementById('selected-filename');
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) filenameDisplay.textContent = fileInput.files[0].name;
+  });
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files[0]) {
+      const dt = new DataTransfer();
+      dt.items.add(e.dataTransfer.files[0]);
+      fileInput.files = dt.files;
+      filenameDisplay.textContent = e.dataTransfer.files[0].name;
+    }
+  });
+</script>
+{% endblock %}

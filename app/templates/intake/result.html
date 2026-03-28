@@ -1,0 +1,14 @@
+{# HTMX partial — swapped into #form-container after form submission #}
+<div class="result-card">
+  <h2>送信完了</h2>
+  <p style="color:#555;margin-bottom:1rem;">以下の内容で受け付けました。</p>
+
+  <pre class="result-json">{{ result | tojson(indent=2) }}</pre>
+
+  <div class="result-actions">
+    <button class="btn btn-primary"
+            hx-get="/api/v1/intake/"
+            hx-target="#main-content"
+            hx-swap="innerHTML">新しい書類をアップロード</button>
+  </div>
+</div>

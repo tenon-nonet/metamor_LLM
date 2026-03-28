@@ -1,13 +1,26 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
+from app.api.intake_routes import intake_router
 from app.api.routes import router
 from app.core.config import settings
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
+    yield
+
 
 app = FastAPI(
     title=settings.app_name,
     description="Local LLM core engine — REST API powered by Ollama",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -17,7 +30,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
 app.include_router(router, prefix="/api/v1")
+app.include_router(intake_router, prefix="/api/v1")
 
 
 if __name__ == "__main__":
