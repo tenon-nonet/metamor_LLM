@@ -2,6 +2,7 @@
 <div class="form-card">
   <h2>{{ schema.form_title }}</h2>
   <p class="description">{{ schema.form_description }}</p>
+  <p class="prefill-notice">書類から自動入力しました。内容を確認・修正してから送信してください。</p>
 
   <form hx-post="/api/v1/intake/submit"
         hx-target="#form-container"
@@ -14,6 +15,7 @@
     {% set ns = namespace(current_section=None, open_fieldset=False) %}
 
     {% for field in schema.fields %}
+      {% set prefill = schema.extracted_values.get(field.name) %}
 
       {# Section grouping #}
       {% if field.section and field.section != ns.current_section %}
@@ -27,11 +29,14 @@
         {% set ns.current_section = None %}
       {% endif %}
 
-      <div class="field-group">
+      <div class="field-group {% if prefill is not none and prefill != '' and prefill != false %}prefilled{% endif %}">
         {% if field.type != "checkbox" %}
           <label for="{{ field.name }}">
             {{ field.label }}
             {% if field.required %}<span class="required">*</span>{% endif %}
+            {% if prefill is not none and prefill != '' and prefill != false %}
+              <span class="prefill-badge">自動入力</span>
+            {% endif %}
           </label>
         {% endif %}
 
@@ -40,29 +45,34 @@
             placeholder="{{ field.placeholder or '' }}"
             {% if field.required %}required{% endif %}
             {% if field.validation.max_length %}maxlength="{{ field.validation.max_length }}"{% endif %}
-          ></textarea>
+          >{{ prefill if prefill is not none else '' }}</textarea>
 
         {% elif field.type == "select" %}
           <select id="{{ field.name }}" name="{{ field.name }}"
             {% if field.required %}required{% endif %}>
             <option value="">-- 選択してください --</option>
             {% for opt in field.options %}
-              <option value="{{ opt }}">{{ opt }}</option>
+              <option value="{{ opt }}" {% if prefill == opt %}selected{% endif %}>{{ opt }}</option>
             {% endfor %}
           </select>
 
         {% elif field.type == "checkbox" %}
           <div class="checkbox-wrapper">
-            <input type="checkbox" id="{{ field.name }}" name="{{ field.name }}" value="true">
+            <input type="checkbox" id="{{ field.name }}" name="{{ field.name }}" value="true"
+              {% if prefill %}checked{% endif %}>
             <label for="{{ field.name }}">
               {{ field.label }}
               {% if field.required %}<span class="required">*</span>{% endif %}
+              {% if prefill %}
+                <span class="prefill-badge">自動入力</span>
+              {% endif %}
             </label>
           </div>
 
         {% else %}
           <input type="{{ field.type }}"
             id="{{ field.name }}" name="{{ field.name }}"
+            value="{{ prefill if prefill is not none else '' }}"
             placeholder="{{ field.placeholder or '' }}"
             {% if field.required %}required{% endif %}
             {% if field.validation.min_length %}minlength="{{ field.validation.min_length }}"{% endif %}
@@ -89,7 +99,6 @@
 </div>
 
 <script>
-  // Build FormSubmission JSON from form data before HTMX sends it
   document.querySelector('[hx-post="/api/v1/intake/submit"]').addEventListener('htmx:configRequest', function(evt) {
     const form = evt.target;
     const schemaJson = form.querySelector('[name="_schema_json"]').value;
@@ -100,7 +109,6 @@
     for (const [key, value] of formData.entries()) {
       if (key !== '_schema_json') values[key] = value;
     }
-    // Handle unchecked checkboxes
     schema.fields.filter(f => f.type === 'checkbox').forEach(f => {
       if (!(f.name in values)) values[f.name] = false;
     });

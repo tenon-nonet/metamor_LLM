@@ -84,7 +84,34 @@ main {
 }
 
 .form-card h2 { margin-bottom: .25rem; }
-.form-card .description { color: #555; font-size: .9rem; margin-bottom: 1.5rem; }
+.form-card .description { color: #555; font-size: .9rem; margin-bottom: .5rem; }
+.prefill-notice {
+  font-size: .82rem;
+  color: #4338ca;
+  background: #eef2ff;
+  border-left: 3px solid #4f46e5;
+  padding: .4rem .75rem;
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 1.5rem;
+}
+
+.prefill-badge {
+  font-size: .7rem;
+  font-weight: 600;
+  background: #4f46e5;
+  color: #fff;
+  padding: 1px 6px;
+  border-radius: 10px;
+  margin-left: .4rem;
+  vertical-align: middle;
+}
+
+.field-group.prefilled input,
+.field-group.prefilled select,
+.field-group.prefilled textarea {
+  background: #f5f3ff;
+  border-color: #a5b4fc;
+}
 
 fieldset {
   border: 1px solid #e0e0e0;

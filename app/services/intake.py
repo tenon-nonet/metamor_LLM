@@ -8,9 +8,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.api.schemas import FormSchema
 from app.core.config import settings
 from app.core.llm import get_chat_llm
-from app.parsers import UnsupportedFormatError, parse_document
+from app.parsers import parse_document
 
-SYSTEM_PROMPT = """You are a form schema generator. Analyze the provided document text and extract all fields that a user would need to fill in.
+SYSTEM_PROMPT = """You are a business document analyzer. Analyze the provided document text, extract all input fields a user would need to fill in, and also extract the actual values already present in the document.
 
 Return ONLY a valid JSON object — no markdown, no explanation, no code fences. The JSON must match this exact structure:
 
@@ -34,7 +34,10 @@ Return ONLY a valid JSON object — no markdown, no explanation, no code fences.
       },
       "section": "string or null"
     }
-  ]
+  ],
+  "extracted_values": {
+    "snake_case_key": "value extracted from the document or null if not found"
+  }
 }
 
 Rules:
@@ -43,6 +46,10 @@ Rules:
 - "section" groups related fields under a heading (use null if no grouping needed)
 - Infer field types intelligently (e.g., date fields → "date", email fields → "email")
 - Do not include fields that are purely informational labels with no user input
+- "extracted_values" must have a key for every field in "fields"
+- For "extracted_values", use null if the value is not found in the document
+- For "checkbox" type, use true or false in "extracted_values"
+- Dates in "extracted_values" must be in YYYY-MM-DD format
 - Output only the raw JSON object, nothing else"""
 
 

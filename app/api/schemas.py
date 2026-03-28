@@ -48,6 +48,7 @@ class FormSchema(BaseModel):
     form_title: str
     form_description: str
     fields: list[FieldSchema]
+    extracted_values: dict[str, Any] = Field(default_factory=dict)
 
 
 class FormSchemaResponse(FormSchema):
