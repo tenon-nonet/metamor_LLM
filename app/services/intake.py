@@ -105,6 +105,29 @@ Rules:
 - Output only the raw JSON object, nothing else"""
 
 
+def _optimize_image(data: bytes) -> tuple[bytes, str]:
+    """画像をリサイズ・JPEG圧縮してVision LLMへの入力を最適化する"""
+    from PIL import Image
+    import io
+
+    image = Image.open(io.BytesIO(data))
+
+    # RGBA/P など JPEG非対応モードはRGBに変換
+    if image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+
+    # 最長辺が上限を超えていればリサイズ
+    max_side = settings.vision_max_image_side
+    w, h = image.size
+    if max(w, h) > max_side:
+        scale = max_side / max(w, h)
+        image = image.resize((int(w * scale), int(h * scale)), Image.LANCZOS)
+
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", quality=85, optimize=True)
+    return buf.getvalue(), "image/jpeg"
+
+
 def _parse_llm_json(raw: str) -> dict:
     raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
     raw = re.sub(r"\s*```$", "", raw.strip())
@@ -147,10 +170,12 @@ class IntakeService:
     async def _analyze_with_vision(
         self, image_bytes: bytes, content_type: str
     ) -> DocumentAnalysis:
-        mime = content_type if content_type.startswith("image/") else "image/jpeg"
-        b64 = base64.b64encode(image_bytes).decode()
+        # 画像を最適化してからVision LLMに送る（速度改善）
+        optimized, mime = _optimize_image(image_bytes)
+        b64 = base64.b64encode(optimized).decode()
 
         llm = get_vision_llm()
+        llm.temperature = 0.1  # 低くすることで出力が安定・高速化
         message = HumanMessage(content=[
             {
                 "type": "image_url",

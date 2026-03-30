@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     # Vision LLM設定（画像・スキャン書類用）
     vision_model: str = "qwen2.5vl:7b"
+    vision_max_image_side: int = 1500  # 送信前にリサイズする最長辺（px）
 
     class Config:
         env_file = ".env"
