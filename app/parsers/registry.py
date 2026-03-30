@@ -7,19 +7,18 @@ from app.parsers.pptx import PptxParser
 from app.parsers.text import PlainTextParser
 from app.parsers.xlsx import XlsxParser
 
+_IMAGE_MIMES = ["image/jpeg", "image/png", "image/tiff", "image/bmp", "image/webp"]
+_IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".tiff", ".tif", ".bmp", ".webp"]
+
 MIME_REGISTRY: dict[str, type[BaseParser]] = {
     "application/pdf": PdfParser,
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": DocxParser,
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": XlsxParser,
     "application/vnd.openxmlformats-officedocument.presentationml.presentation": PptxParser,
-    "image/jpeg": ImageParser,
-    "image/png": ImageParser,
-    "image/tiff": ImageParser,
-    "image/bmp": ImageParser,
-    "image/webp": ImageParser,
     "text/csv": CsvParser,
     "application/csv": CsvParser,
     "text/plain": PlainTextParser,
+    **{m: ImageParser for m in _IMAGE_MIMES},
 }
 
 EXTENSION_REGISTRY: dict[str, type[BaseParser]] = {
@@ -27,15 +26,9 @@ EXTENSION_REGISTRY: dict[str, type[BaseParser]] = {
     ".docx": DocxParser,
     ".xlsx": XlsxParser,
     ".pptx": PptxParser,
-    ".jpg": ImageParser,
-    ".jpeg": ImageParser,
-    ".png": ImageParser,
-    ".tiff": ImageParser,
-    ".tif": ImageParser,
-    ".bmp": ImageParser,
-    ".webp": ImageParser,
     ".csv": CsvParser,
     ".txt": PlainTextParser,
+    **{e: ImageParser for e in _IMAGE_EXTS},
 }
 
 

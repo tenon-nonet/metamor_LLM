@@ -20,8 +20,7 @@ async def health_check():
 @router.post("/generate", response_model=GenerateResponse)
 async def generate(request: GenerateRequest):
     try:
-        llm = get_chat_llm()
-        llm.temperature = request.temperature
+        llm = get_chat_llm(temperature=request.temperature)
 
         messages = []
         if request.system_prompt:

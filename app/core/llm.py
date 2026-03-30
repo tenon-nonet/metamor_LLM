@@ -1,26 +1,19 @@
-from langchain_ollama import OllamaLLM
-from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
 
 from app.core.config import settings
 
 
-def get_llm() -> OllamaLLM:
-    return OllamaLLM(
-        base_url=settings.ollama_base_url,
-        model=settings.ollama_model,
-    )
-
-
-def get_chat_llm() -> ChatOllama:
+def _make_llm(model: str, temperature: float = 0.7) -> ChatOllama:
     return ChatOllama(
         base_url=settings.ollama_base_url,
-        model=settings.ollama_model,
+        model=model,
+        temperature=temperature,
     )
 
 
-def get_vision_llm() -> ChatOllama:
-    return ChatOllama(
-        base_url=settings.ollama_base_url,
-        model=settings.vision_model,
-    )
+def get_chat_llm(temperature: float = 0.7) -> ChatOllama:
+    return _make_llm(settings.ollama_model, temperature)
+
+
+def get_vision_llm(temperature: float = 0.1) -> ChatOllama:
+    return _make_llm(settings.vision_model, temperature)

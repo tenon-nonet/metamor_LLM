@@ -4,7 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
-# --- 既存スキーマ ---
+# --- 汎用生成 ---
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(..., description="ユーザーからの入力テキスト")
@@ -23,7 +23,7 @@ class HealthResponse(BaseModel):
     ollama_url: str
 
 
-# --- スプレッドシートスキーマ ---
+# --- スプレッドシート ---
 
 class SpreadsheetSheet(BaseModel):
     name: str
@@ -36,25 +36,22 @@ class SpreadsheetResult(BaseModel):
     sheets: list[SpreadsheetSheet]
 
 
-# --- ドキュメント解析スキーマ ---
+# --- ドキュメント解析 ---
 
 class DocumentField(BaseModel):
-    name: str                       # snake_case キー
-    label: str                      # 表示ラベル
+    name: str
+    label: str
     type: Literal["text", "number", "email", "date", "textarea", "phone"] = "text"
-    value: str | None = None        # 書類から抽出した値
+    value: str | None = None
     required: bool = False
 
 
 class DocumentSection(BaseModel):
     type: Literal["fields", "table", "text"]
     label: str | None = None
-    # fields セクション用
     items: list[DocumentField] = []
-    # table セクション用
     headers: list[str] = []
     rows: list[list[str]] = []
-    # text セクション用
     content: str = ""
 
 
@@ -64,39 +61,18 @@ class DocumentAnalysis(BaseModel):
     sections: list[DocumentSection]
 
 
-# --- サブミット / 出力スキーマ ---
+# --- 送信 / 出力 ---
 
 class FormSubmission(BaseModel):
-    render_mode: str
+    render_mode: Literal["spreadsheet", "document"]
     title: str
-    data: dict[str, Any]            # フォームデータ（key: value）
-    tables: dict[str, list[list[str]]] = {}  # テーブルデータ（section_label: rows）
+    data: dict[str, Any]
+    tables: dict[str, list[list[str]]] = {}
 
 
 class StructuredOutput(BaseModel):
     title: str
     submitted_at: datetime
-    render_mode: str
+    render_mode: Literal["spreadsheet", "document"]
     data: dict[str, Any]
     tables: dict[str, list[list[str]]] = {}
-
-
-# --- 後方互換（既存の /generate 用途向け） ---
-
-class FieldValidation(BaseModel):
-    min_length: int | None = None
-    max_length: int | None = None
-    min: float | None = None
-    max: float | None = None
-    pattern: str | None = None
-
-
-class FieldSchema(BaseModel):
-    name: str
-    label: str
-    type: Literal["text", "number", "email", "date", "select", "textarea", "checkbox", "phone"]
-    required: bool = True
-    placeholder: str | None = None
-    options: list[str] = []
-    validation: FieldValidation = Field(default_factory=FieldValidation)
-    section: str | None = None

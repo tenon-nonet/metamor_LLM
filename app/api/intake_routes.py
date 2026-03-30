@@ -1,22 +1,23 @@
 import json
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app.api.schemas import DocumentAnalysis, FormSubmission, SpreadsheetResult, StructuredOutput
+from app.api.schemas import FormSubmission, SpreadsheetResult, StructuredOutput
 from app.core.config import settings
 from app.parsers import UnsupportedFormatError
-from app.services.intake import IntakeService
+from app.services import intake as intake_service
 
 intake_router = APIRouter(prefix="/intake", tags=["intake"])
 templates = Jinja2Templates(directory="app/templates")
 
 
 def _col_letter(n: int) -> str:
-    """1-indexed 列番号をExcel形式のアルファベットに変換 (1→A, 26→Z, 27→AA)"""
+    """1-indexed 列番号を Excel 形式に変換 (1→A, 27→AA)"""
     result = ""
     while n > 0:
         n, rem = divmod(n - 1, 26)
@@ -27,6 +28,13 @@ def _col_letter(n: int) -> str:
 templates.env.filters["col_letter"] = _col_letter
 
 
+def _respond(request: Request, template: str, context: dict, json_body: Any) -> Response:
+    """HTMX リクエストにはテンプレート、それ以外は JSON を返す"""
+    if request.headers.get("HX-Request") == "true":
+        return templates.TemplateResponse(request, template, context)
+    return json_body
+
+
 @intake_router.get("/", response_class=HTMLResponse)
 async def upload_page(request: Request):
     return templates.TemplateResponse(request, "intake/upload.html")
@@ -34,8 +42,15 @@ async def upload_page(request: Request):
 
 @intake_router.post("/analyze")
 async def analyze_document(request: Request, file: UploadFile = File(...)):
-    data = await file.read()
+    # Content-Length ヘッダーで早期チェック（ボディを読む前に弾く）
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > settings.max_upload_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Maximum size is {settings.max_upload_bytes // (1024 * 1024)} MB.",
+        )
 
+    data = await file.read()
     if len(data) > settings.max_upload_bytes:
         raise HTTPException(
             status_code=413,
@@ -43,7 +58,7 @@ async def analyze_document(request: Request, file: UploadFile = File(...)):
         )
 
     try:
-        result = await IntakeService().analyze(
+        result = await intake_service.analyze(
             filename=file.filename or "unknown",
             content_type=file.content_type or "application/octet-stream",
             data=data,
@@ -56,21 +71,10 @@ async def analyze_document(request: Request, file: UploadFile = File(...)):
             detail="LLM returned malformed response — try again or use a different model.",
         )
 
-    is_htmx = request.headers.get("HX-Request") == "true"
-
     if isinstance(result, SpreadsheetResult):
-        if is_htmx:
-            return templates.TemplateResponse(
-                request, "intake/spreadsheet.html", {"result": result}
-            )
-        return result
+        return _respond(request, "intake/spreadsheet.html", {"result": result}, result)
 
-    # DocumentAnalysis
-    if is_htmx:
-        return templates.TemplateResponse(
-            request, "intake/document.html", {"doc": result}
-        )
-    return result
+    return _respond(request, "intake/document.html", {"doc": result}, result)
 
 
 @intake_router.post("/submit")
@@ -82,10 +86,9 @@ async def submit_form(request: Request, submission: FormSubmission):
         data=submission.data,
         tables=submission.tables,
     )
-
-    is_htmx = request.headers.get("HX-Request") == "true"
-    if is_htmx:
-        return templates.TemplateResponse(
-            request, "intake/result.html", {"result": output.model_dump(mode="json")}
-        )
-    return output
+    return _respond(
+        request,
+        "intake/result.html",
+        {"result": output.model_dump(mode="json")},
+        output,
+    )
