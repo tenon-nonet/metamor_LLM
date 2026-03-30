@@ -7,28 +7,15 @@ class ImageParser(BaseParser):
     def parse(self, data: bytes) -> ParseResult:
         try:
             from PIL import Image
-            import pytesseract
         except ImportError:
             raise UnsupportedFormatError(
-                "Image parsing requires Pillow and pytesseract. "
-                "Install Tesseract OCR and run: uv add pillow pytesseract"
+                "画像の読み込みには Pillow が必要です: uv add pillow"
             )
-
-        from app.core.config import settings
-        if settings.tesseract_cmd != "tesseract":
-            pytesseract.pytesseract.tesseract_cmd = settings.tesseract_cmd
 
         image = Image.open(io.BytesIO(data))
-        try:
-            text = pytesseract.image_to_string(image, lang="eng+jpn")
-        except pytesseract.TesseractNotFoundError:
-            raise UnsupportedFormatError(
-                "画像のOCRにはTesseract OCRのインストールが必要です。"
-                " https://github.com/UB-Mannheim/tesseract/wiki からインストールしてください。"
-                " インストール後、.env の TESSERACT_CMD にパスを設定してください。"
-            )
-
         return ParseResult(
-            text=text,
+            text="",  # テキスト抽出は Vision LLM が担当
             metadata={"width": image.width, "height": image.height, "format": image.format},
+            render_mode="vision",
+            structured={"image_bytes": data},
         )

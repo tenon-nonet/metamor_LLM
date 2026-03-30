@@ -17,3 +17,10 @@ def get_chat_llm() -> ChatOllama:
         base_url=settings.ollama_base_url,
         model=settings.ollama_model,
     )
+
+
+def get_vision_llm() -> ChatOllama:
+    return ChatOllama(
+        base_url=settings.ollama_base_url,
+        model=settings.vision_model,
+    )

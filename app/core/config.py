@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     intake_max_text_chars: int = 12000
     tesseract_cmd: str = "tesseract"
 
+    # Vision LLM設定（画像・スキャン書類用）
+    vision_model: str = "qwen2.5vl:7b"
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
