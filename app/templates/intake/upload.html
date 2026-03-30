@@ -3,49 +3,100 @@
 {% block title %}書類アップロード — metamor-LLM{% endblock %}
 
 {% block content %}
-<div class="upload-card">
-  <h2>書類をアップロード</h2>
-  <p>ファイルをアップロードすると、LLMが内容を解析して入力フォームを自動生成します。</p>
+<div class="intake-layout">
 
-  <form id="upload-form"
-        hx-post="/api/v1/intake/analyze"
-        hx-target="#form-container"
-        hx-swap="innerHTML"
-        hx-encoding="multipart/form-data"
-        hx-indicator="#progress-indicator">
-
-    <div class="drop-zone" id="drop-zone">
-      <input type="file" name="file" id="file-input"
-             accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.tiff,.bmp,.webp,.csv,.txt">
-      <label for="file-input">
-        <span>ファイルを選択</span> またはここにドラッグ＆ドロップ
-      </label>
-      <p class="file-types">対応形式: PDF / Word / Excel / PowerPoint / 画像 / CSV / テキスト</p>
-      <p id="selected-filename" style="margin-top:.5rem;font-weight:600;color:#4f46e5;"></p>
+  {# 左: プレビューペイン #}
+  <div class="preview-pane" id="preview-pane">
+    <div class="preview-empty" id="preview-empty">
+      <div class="preview-empty-icon">&#128196;</div>
+      <p>ファイルを選択すると<br>ここにプレビューが表示されます</p>
     </div>
-
-    <div class="form-actions" style="margin-top:1.25rem;">
-      <button type="submit" class="btn btn-primary">フォームを生成</button>
-    </div>
-  </form>
-
-  <div id="progress-indicator" class="progress-indicator htmx-indicator">
-    <div class="progress-bar-track">
-      <div class="progress-bar-fill"></div>
-    </div>
-    <p class="progress-label">LLMが書類を解析中<span class="dots"></span></p>
   </div>
-</div>
 
-<div id="form-container" style="margin-top:1.5rem;"></div>
+  {# 右: アップロード + 生成フォーム #}
+  <div class="content-pane">
+    <div class="upload-card">
+      <h2>書類をアップロード</h2>
+      <p>ファイルをアップロードすると、LLMが内容を解析して入力フォームを自動生成します。</p>
+
+      <form id="upload-form"
+            hx-post="/api/v1/intake/analyze"
+            hx-target="#form-container"
+            hx-swap="innerHTML"
+            hx-encoding="multipart/form-data"
+            hx-indicator="#progress-indicator">
+
+        <div class="drop-zone" id="drop-zone">
+          <input type="file" name="file" id="file-input"
+                 accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.tiff,.bmp,.webp,.csv,.txt">
+          <label for="file-input">
+            <span>ファイルを選択</span> またはここにドラッグ＆ドロップ
+          </label>
+          <p class="file-types">対応形式: PDF / Word / Excel / PowerPoint / 画像 / CSV / テキスト</p>
+          <p id="selected-filename" style="margin-top:.5rem;font-weight:600;color:#4f46e5;"></p>
+        </div>
+
+        <div class="form-actions" style="margin-top:1.25rem;">
+          <button type="submit" class="btn btn-primary">フォームを生成</button>
+        </div>
+      </form>
+
+      <div id="progress-indicator" class="progress-indicator htmx-indicator">
+        <div class="progress-bar-track">
+          <div class="progress-bar-fill"></div>
+        </div>
+        <p class="progress-label">LLMが書類を解析中<span class="dots"></span></p>
+      </div>
+    </div>
+
+    <div id="form-container" style="margin-top:1.5rem;"></div>
+  </div>
+
+</div>
 
 <script>
   const dropZone = document.getElementById('drop-zone');
   const fileInput = document.getElementById('file-input');
   const filenameDisplay = document.getElementById('selected-filename');
+  const previewPane = document.getElementById('preview-pane');
+  let previewObjectUrl = null;
+
+  function showPreview(file) {
+    filenameDisplay.textContent = file.name;
+
+    // 前のObjectURLを解放
+    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = URL.createObjectURL(file);
+
+    const sizeMB = (file.size / 1024 / 1024).toFixed(2);
+
+    if (file.type.startsWith('image/')) {
+      previewPane.innerHTML = `
+        <div class="preview-image-wrap">
+          <img src="${previewObjectUrl}" alt="${file.name}" class="preview-img">
+          <p class="preview-caption">${file.name} (${sizeMB} MB)</p>
+        </div>`;
+    } else if (file.type === 'application/pdf') {
+      previewPane.innerHTML = `
+        <div class="preview-pdf-wrap">
+          <embed src="${previewObjectUrl}" type="application/pdf" class="preview-pdf">
+          <p class="preview-caption">${file.name} (${sizeMB} MB)</p>
+        </div>`;
+    } else {
+      const ext = file.name.split('.').pop().toUpperCase();
+      const icons = {XLS:'📊',XLSX:'📊',CSV:'📊',DOC:'📝',DOCX:'📝',PPT:'📋',PPTX:'📋',TXT:'📄'};
+      const icon = icons[ext] || '📄';
+      previewPane.innerHTML = `
+        <div class="preview-file-info">
+          <div class="preview-file-icon">${icon}</div>
+          <p class="preview-file-name">${file.name}</p>
+          <p class="preview-file-meta">${ext} &middot; ${sizeMB} MB</p>
+        </div>`;
+    }
+  }
 
   fileInput.addEventListener('change', () => {
-    if (fileInput.files[0]) filenameDisplay.textContent = fileInput.files[0].name;
+    if (fileInput.files[0]) showPreview(fileInput.files[0]);
   });
 
   dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
@@ -57,7 +108,7 @@
       const dt = new DataTransfer();
       dt.items.add(e.dataTransfer.files[0]);
       fileInput.files = dt.files;
-      filenameDisplay.textContent = e.dataTransfer.files[0].name;
+      showPreview(e.dataTransfer.files[0]);
     }
   });
 </script>
