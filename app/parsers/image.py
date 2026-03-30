@@ -19,7 +19,14 @@ class ImageParser(BaseParser):
             pytesseract.pytesseract.tesseract_cmd = settings.tesseract_cmd
 
         image = Image.open(io.BytesIO(data))
-        text = pytesseract.image_to_string(image, lang="eng+jpn")
+        try:
+            text = pytesseract.image_to_string(image, lang="eng+jpn")
+        except pytesseract.TesseractNotFoundError:
+            raise UnsupportedFormatError(
+                "画像のOCRにはTesseract OCRのインストールが必要です。"
+                " https://github.com/UB-Mannheim/tesseract/wiki からインストールしてください。"
+                " インストール後、.env の TESSERACT_CMD にパスを設定してください。"
+            )
 
         return ParseResult(
             text=text,
