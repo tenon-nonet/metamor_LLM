@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     # 書類取り込み設定
     upload_dir: str = "uploads"
+    templates_dir: str = "data/templates"
     max_upload_bytes: int = 20 * 1024 * 1024  # 20MB
     intake_max_text_chars: int = 12000
     tesseract_cmd: str = "tesseract"

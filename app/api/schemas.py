@@ -4,6 +4,24 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+# --- テンプレート ---
+
+class TemplateSection(BaseModel):
+    """値を持たないDocumentSectionのスケルトン（テンプレート保存用）"""
+    type: Literal["fields", "table", "text"]
+    label: str | None = None
+    items: list[dict] = []      # {name, label, type, required}
+    headers: list[str] = []     # テーブルのヘッダーのみ（行データなし）
+
+
+class DocumentTemplate(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+    title: str
+    sections: list[TemplateSection]
+
+
 # --- 汎用生成 ---
 
 class GenerateRequest(BaseModel):

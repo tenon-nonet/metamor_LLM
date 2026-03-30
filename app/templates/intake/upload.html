@@ -36,6 +36,26 @@
           <p id="selected-filename" style="margin-top:.5rem;font-weight:600;color:#4f46e5;"></p>
         </div>
 
+        {# テンプレート選択 #}
+        {% if saved_templates %}
+        <div class="template-select-wrap">
+          <label for="template-select" class="template-select-label">
+            テンプレートを使用する <span class="template-badge">高速・高精度</span>
+          </label>
+          <div class="template-select-row">
+            <select name="template_id" id="template-select" class="template-select">
+              <option value="">使用しない（初回解析）</option>
+              {% for tmpl in saved_templates %}
+              <option value="{{ tmpl.id }}">{{ tmpl.name }} — {{ tmpl.title }}</option>
+              {% endfor %}
+            </select>
+            <button type="button" class="btn-icon" id="manage-templates-btn" title="テンプレート管理">⚙</button>
+          </div>
+        </div>
+        {% else %}
+        <input type="hidden" name="template_id" value="">
+        {% endif %}
+
         <div class="form-actions" style="margin-top:1.25rem;">
           <button type="submit" class="btn btn-primary">フォームを生成</button>
         </div>
@@ -48,6 +68,28 @@
         <p class="progress-label">LLMが書類を解析中<span class="dots"></span></p>
       </div>
     </div>
+
+    {# テンプレート管理パネル（初期非表示）#}
+    {% if saved_templates %}
+    <div class="template-manage-panel hidden" id="template-manage-panel">
+      <div class="template-manage-header">
+        <span>保存済みテンプレート</span>
+        <button type="button" class="btn-icon" id="close-manage-btn">✕</button>
+      </div>
+      <ul class="template-list" id="template-list">
+        {% for tmpl in saved_templates %}
+        <li class="template-list-item" id="tmpl-{{ tmpl.id }}">
+          <div>
+            <strong>{{ tmpl.name }}</strong>
+            <span class="template-list-meta">{{ tmpl.title }} · {{ tmpl.created_at.strftime('%Y-%m-%d') }}</span>
+          </div>
+          <button type="button" class="btn-icon btn-danger"
+                  onclick="deleteTemplate('{{ tmpl.id }}')">削除</button>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
 
     <div id="form-container" style="margin-top:1.5rem;"></div>
   </div>
@@ -64,23 +106,23 @@
   function showPreview(file) {
     filenameDisplay.textContent = file.name;
 
-    // 前のObjectURLを解放
     if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
     previewObjectUrl = URL.createObjectURL(file);
 
     const sizeMB = (file.size / 1024 / 1024).toFixed(2);
+    const caption = `<p class="preview-caption">${file.name} (${sizeMB} MB)</p>`;
 
     if (file.type.startsWith('image/')) {
       previewPane.innerHTML = `
         <div class="preview-image-wrap">
           <img src="${previewObjectUrl}" alt="${file.name}" class="preview-img">
-          <p class="preview-caption">${file.name} (${sizeMB} MB)</p>
+          ${caption}
         </div>`;
     } else if (file.type === 'application/pdf') {
       previewPane.innerHTML = `
         <div class="preview-pdf-wrap">
           <embed src="${previewObjectUrl}" type="application/pdf" class="preview-pdf">
-          <p class="preview-caption">${file.name} (${sizeMB} MB)</p>
+          ${caption}
         </div>`;
     } else {
       const ext = file.name.split('.').pop().toUpperCase();
@@ -111,5 +153,30 @@
       showPreview(e.dataTransfer.files[0]);
     }
   });
+
+  window.addEventListener('pagehide', () => {
+    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+  });
+
+  // テンプレート管理パネル
+  const manageBtn = document.getElementById('manage-templates-btn');
+  const managePanel = document.getElementById('template-manage-panel');
+  const closeManageBtn = document.getElementById('close-manage-btn');
+
+  if (manageBtn && managePanel) {
+    manageBtn.addEventListener('click', () => managePanel.classList.toggle('hidden'));
+    closeManageBtn.addEventListener('click', () => managePanel.classList.add('hidden'));
+  }
+
+  async function deleteTemplate(id) {
+    if (!confirm('このテンプレートを削除しますか？')) return;
+    const res = await fetch(`/api/v1/intake/templates/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      document.getElementById(`tmpl-${id}`)?.remove();
+      // セレクトボックスからも削除
+      const opt = document.querySelector(`#template-select option[value="${id}"]`);
+      opt?.remove();
+    }
+  }
 </script>
 {% endblock %}

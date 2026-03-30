@@ -95,10 +95,26 @@
 
   <div class="form-actions" style="margin-top:1.5rem;">
     <button class="btn btn-primary" id="doc-submit-btn">送信</button>
+    <button class="btn btn-secondary" id="save-template-btn">テンプレートとして保存</button>
     <button class="btn btn-secondary"
             hx-get="/api/v1/intake/"
             hx-target="#main-content"
             hx-swap="innerHTML">やり直す</button>
+  </div>
+  <div id="template-save-result" style="margin-top:.75rem;"></div>
+</div>
+
+{# テンプレート保存モーダル #}
+<div class="modal-overlay hidden" id="save-template-modal">
+  <div class="modal-box">
+    <h3 class="modal-title">テンプレートとして保存</h3>
+    <p class="modal-desc">このフォームの構造（フィールド定義）を保存します。次回同じ種類の書類を読み込む際に自動適用されます。</p>
+    <input type="text" id="template-name-input" class="modal-input"
+           placeholder="テンプレート名（例: 請求書、発注書）" maxlength="80">
+    <div class="modal-actions">
+      <button class="btn btn-primary" id="confirm-save-template-btn">保存</button>
+      <button class="btn btn-secondary" id="cancel-save-template-btn">キャンセル</button>
+    </div>
   </div>
 </div>
 
@@ -141,5 +157,42 @@ document.getElementById('doc-submit-btn').addEventListener('click', async () => 
   });
   const html = await res.text();
   document.getElementById('form-container').innerHTML = html;
+});
+
+// テンプレート保存モーダル
+const modal = document.getElementById('save-template-modal');
+document.getElementById('save-template-btn').addEventListener('click', () => {
+  modal.classList.remove('hidden');
+  document.getElementById('template-name-input').focus();
+});
+document.getElementById('cancel-save-template-btn').addEventListener('click', () => {
+  modal.classList.add('hidden');
+});
+modal.addEventListener('click', e => {
+  if (e.target === modal) modal.classList.add('hidden');
+});
+
+document.getElementById('confirm-save-template-btn').addEventListener('click', async () => {
+  const name = document.getElementById('template-name-input').value.trim();
+  if (!name) {
+    document.getElementById('template-name-input').focus();
+    return;
+  }
+
+  const doc = {{ doc_json | tojson }};
+
+  const res = await fetch('/api/v1/intake/templates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
+    body: JSON.stringify({ name, doc }),
+  });
+
+  modal.classList.add('hidden');
+  const resultEl = document.getElementById('template-save-result');
+  if (res.ok) {
+    resultEl.innerHTML = `<p class="template-save-success">✓ 「${name}」として保存しました</p>`;
+  } else {
+    resultEl.innerHTML = `<p class="template-save-error">保存に失敗しました。再試行してください。</p>`;
+  }
 });
 </script>
