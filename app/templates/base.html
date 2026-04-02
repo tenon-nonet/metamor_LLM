@@ -50,6 +50,27 @@
   {# トースト通知コンテナ #}
   <div id="toast-container" aria-live="polite"></div>
 
+  {# キーボードショートカットヘルプモーダル #}
+  <div class="modal-overlay hidden" id="shortcut-modal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3 class="modal-title">キーボードショートカット</h3>
+      <table class="shortcut-table">
+        <tbody>
+          <tr><td><kbd>/</kbd></td><td>検索フォームにフォーカス</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>フォームを送信</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>モーダルを閉じる</td></tr>
+          <tr><td><kbd>?</kbd></td><td>このヘルプを表示</td></tr>
+          <tr><td><kbd>G</kbd> <kbd>H</kbd></td><td>ホーム（アップロード）へ移動</td></tr>
+          <tr><td><kbd>G</kbd> <kbd>L</kbd></td><td>提出履歴へ移動</td></tr>
+          <tr><td><kbd>G</kbd> <kbd>B</kbd></td><td>バッチ処理へ移動</td></tr>
+        </tbody>
+      </table>
+      <div class="modal-actions" style="margin-top:1rem;">
+        <button class="btn btn-secondary" id="close-shortcut-modal">閉じる</button>
+      </div>
+    </div>
+  </div>
+
   <script>
   // ===== グローバルトースト通知 =====
   function showToast(message, type = 'success', duration = 3500) {
@@ -64,6 +85,70 @@
       toast.addEventListener('transitionend', () => toast.remove(), { once: true });
     }, duration);
   }
+  </script>
+
+  <script>
+  // ===== キーボードショートカット =====
+  (function() {
+    const shortcutModal = document.getElementById('shortcut-modal');
+    document.getElementById('close-shortcut-modal')?.addEventListener('click', () => {
+      shortcutModal.classList.add('hidden');
+    });
+
+    let gPressed = false;
+    let gTimer = null;
+
+    document.addEventListener('keydown', e => {
+      const tag = document.activeElement?.tagName;
+      const editable = ['INPUT','TEXTAREA','SELECT'].includes(tag) || document.activeElement?.isContentEditable;
+
+      // Escape: モーダルを閉じる
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => m.classList.add('hidden'));
+        return;
+      }
+
+      // 入力中はショートカット無効（Escape以外）
+      if (editable) return;
+
+      // ?: ショートカットヘルプ表示
+      if (e.key === '?') {
+        shortcutModal.classList.toggle('hidden');
+        return;
+      }
+
+      // /: 検索フォームにフォーカス
+      if (e.key === '/') {
+        e.preventDefault();
+        const search = document.querySelector('.history-search-input, input[type="search"]');
+        if (search) search.focus();
+        return;
+      }
+
+      // Ctrl+Enter: フォーム送信
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        const submitBtn = document.querySelector('#doc-submit-btn, #ss-submit-btn, #batch-submit-btn, #submit-btn');
+        if (submitBtn && !submitBtn.disabled) submitBtn.click();
+        return;
+      }
+
+      // G + キー: ナビゲーション
+      if (e.key === 'g' || e.key === 'G') {
+        gPressed = true;
+        clearTimeout(gTimer);
+        gTimer = setTimeout(() => { gPressed = false; }, 1000);
+        return;
+      }
+
+      if (gPressed) {
+        gPressed = false;
+        clearTimeout(gTimer);
+        const nav = { h: '/api/v1/intake/', l: '/api/v1/intake/history', b: '/api/v1/intake/batch' };
+        const dest = nav[e.key.toLowerCase()];
+        if (dest) { e.preventDefault(); window.location.href = dest; }
+      }
+    });
+  })();
   </script>
 </body>
 </html>

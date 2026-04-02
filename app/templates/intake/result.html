@@ -8,6 +8,7 @@
   <pre class="result-json" id="result-json-output">{{ result | tojson(indent=2) }}</pre>
 
   <div class="export-actions">
+    <button class="btn btn-secondary btn-sm" onclick="copyJson()">JSON をコピー</button>
     <button class="btn btn-secondary btn-sm" onclick="downloadJson()">JSON でダウンロード</button>
     <button class="btn btn-secondary btn-sm" onclick="downloadCsv()">CSV でダウンロード</button>
     {% if record_id %}
@@ -24,6 +25,15 @@
 
 <script>
 const _resultData = {{ result | tojson }};
+
+async function copyJson() {
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(_resultData, null, 2));
+    showToast('クリップボードにコピーしました', 'success');
+  } catch {
+    showToast('コピーに失敗しました', 'error');
+  }
+}
 
 function downloadJson() {
   const blob = new Blob([JSON.stringify(_resultData, null, 2)], { type: 'application/json' });

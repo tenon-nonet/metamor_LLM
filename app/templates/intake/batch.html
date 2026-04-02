@@ -10,13 +10,7 @@
   </div>
 
   <div class="upload-card">
-    <form id="batch-form"
-          hx-post="/api/v1/intake/batch"
-          hx-target="#batch-results"
-          hx-swap="innerHTML"
-          hx-encoding="multipart/form-data"
-          hx-indicator="#batch-progress">
-
+    <form id="batch-form">
       <div class="drop-zone" id="batch-drop-zone">
         <input type="file" name="files" id="batch-file-input" multiple
                accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.tiff,.bmp,.webp,.csv,.txt">
@@ -39,23 +33,24 @@
           {% endfor %}
         </select>
       </div>
-      {% else %}
-      <input type="hidden" name="template_id" value="">
       {% endif %}
 
       <div class="form-actions" style="margin-top:1.25rem;">
-        <button type="submit" class="btn btn-primary" id="batch-submit-btn" disabled>
-          一括解析
-        </button>
+        <button type="submit" class="btn btn-primary" id="batch-submit-btn" disabled>一括解析</button>
         <a href="/api/v1/intake/" class="btn btn-secondary">単一ファイルへ戻る</a>
       </div>
     </form>
 
-    <div id="batch-progress" class="progress-indicator htmx-indicator">
-      <div class="progress-bar-track">
-        <div class="progress-bar-fill"></div>
+    {# SSE 進捗 #}
+    <div id="batch-progress-area" class="batch-progress-area hidden">
+      <div class="batch-progress-header">
+        <span id="batch-progress-label">解析中...</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="batch-cancel-btn">キャンセル</button>
       </div>
-      <p class="progress-label">LLMが書類を一括解析中<span class="dots"></span></p>
+      <ul id="batch-file-status" class="batch-file-status-list"></ul>
+      <div class="progress-bar-track" style="margin-top:.75rem;">
+        <div class="progress-bar-fill" id="batch-bar" style="width:0%;animation:none;transition:width .3s;"></div>
+      </div>
     </div>
   </div>
 
@@ -64,25 +59,23 @@
 
 <script>
 const fileInput = document.getElementById('batch-file-input');
-const fileList = document.getElementById('batch-file-list');
+const fileListEl = document.getElementById('batch-file-list');
 const submitBtn = document.getElementById('batch-submit-btn');
 const dropZone = document.getElementById('batch-drop-zone');
+let batchEventSource = null;
 
 function updateFileList() {
-  fileList.innerHTML = '';
-  const files = Array.from(fileInput.files);
-  files.forEach((f, i) => {
+  fileListEl.innerHTML = '';
+  Array.from(fileInput.files).forEach(f => {
     const li = document.createElement('li');
     li.className = 'batch-file-item';
-    const sizeMB = (f.size / 1024 / 1024).toFixed(2);
-    li.innerHTML = `<span class="batch-file-name">${f.name}</span><span class="batch-file-size">${sizeMB} MB</span>`;
-    fileList.appendChild(li);
+    li.innerHTML = `<span class="batch-file-name">${f.name}</span><span class="batch-file-size">${(f.size/1024/1024).toFixed(2)} MB</span>`;
+    fileListEl.appendChild(li);
   });
-  submitBtn.disabled = files.length === 0;
+  submitBtn.disabled = fileInput.files.length === 0;
 }
 
 fileInput.addEventListener('change', updateFileList);
-
 dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
 dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
 dropZone.addEventListener('drop', e => {
@@ -94,14 +87,110 @@ dropZone.addEventListener('drop', e => {
   updateFileList();
 });
 
-document.body.addEventListener('htmx:responseError', function(e) {
-  let msg = 'バッチ解析中にエラーが発生しました。';
+document.getElementById('batch-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!fileInput.files.length) return;
+
+  // UI: 進捗エリア表示
+  const progressArea = document.getElementById('batch-progress-area');
+  progressArea.classList.remove('hidden');
+  document.getElementById('batch-file-status').innerHTML = '';
+  document.getElementById('batch-bar').style.width = '0%';
+  document.getElementById('batch-progress-label').textContent = `0 / ${fileInput.files.length} 件解析中...`;
+  submitBtn.disabled = true;
+  document.getElementById('batch-results').innerHTML = '';
+
+  // ジョブ開始
+  const formData = new FormData();
+  Array.from(fileInput.files).forEach(f => formData.append('files', f));
+  const tmplId = document.getElementById('batch-template-select')?.value || '';
+  if (tmplId) formData.append('template_id', tmplId);
+
+  let jobId, fileCount;
   try {
-    const body = JSON.parse(e.detail.xhr.responseText);
-    if (body.detail) msg = body.detail;
-  } catch (_) {}
+    const res = await fetch('/api/v1/intake/batch/start', { method: 'POST', body: formData });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'アップロードに失敗しました。' }));
+      showError(err.detail);
+      return;
+    }
+    const body = await res.json();
+    jobId = body.job_id;
+    fileCount = body.file_count;
+  } catch {
+    showError('ネットワークエラーが発生しました。');
+    return;
+  }
+
+  // ファイルステータス行を初期化
+  const statusList = document.getElementById('batch-file-status');
+  Array.from(fileInput.files).forEach((f, i) => {
+    const li = document.createElement('li');
+    li.className = 'batch-status-item';
+    li.id = `bstatus-${i}`;
+    li.innerHTML = `<span class="batch-status-icon">○</span><span class="batch-status-name">${f.name}</span><span class="batch-status-state pending">待機中</span>`;
+    statusList.appendChild(li);
+  });
+
+  // SSE 購読
+  if (batchEventSource) batchEventSource.close();
+  const source = new EventSource(`/api/v1/intake/batch/events/${jobId}`);
+  batchEventSource = source;
+  let doneCount = 0;
+
+  source.addEventListener('file_start', ev => {
+    const d = JSON.parse(ev.data);
+    const row = document.getElementById(`bstatus-${d.index}`);
+    if (row) {
+      row.querySelector('.batch-status-icon').textContent = '⟳';
+      row.querySelector('.batch-status-state').textContent = '解析中...';
+      row.querySelector('.batch-status-state').className = 'batch-status-state active';
+    }
+    document.getElementById('batch-progress-label').textContent = `${doneCount} / ${d.total} 件完了`;
+  });
+
+  source.addEventListener('file_done', ev => {
+    const d = JSON.parse(ev.data);
+    doneCount++;
+    const row = document.getElementById(`bstatus-${d.index}`);
+    if (row) {
+      row.querySelector('.batch-status-icon').textContent = d.success ? '✓' : '✗';
+      row.querySelector('.batch-status-state').textContent = d.success ? '完了' : 'エラー';
+      row.querySelector('.batch-status-state').className = `batch-status-state ${d.success ? 'done' : 'error'}`;
+    }
+    document.getElementById('batch-bar').style.width = `${Math.round(doneCount / fileCount * 100)}%`;
+    document.getElementById('batch-progress-label').textContent = `${doneCount} / ${fileCount} 件完了`;
+  });
+
+  source.addEventListener('batch_complete', ev => {
+    source.close();
+    batchEventSource = null;
+    const d = JSON.parse(ev.data);
+    progressArea.classList.add('hidden');
+    submitBtn.disabled = false;
+    document.getElementById('batch-results').innerHTML = d.html;
+    document.getElementById('batch-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showToast(`完了: ${d.success} 件成功${d.failed ? '、' + d.failed + ' 件失敗' : ''}`, d.failed ? 'warning' : 'success');
+  });
+
+  source.onerror = () => {
+    source.close();
+    batchEventSource = null;
+    showError('接続エラーが発生しました。ページを再読み込みしてお試しください。');
+  };
+});
+
+document.getElementById('batch-cancel-btn').addEventListener('click', () => {
+  if (batchEventSource) { batchEventSource.close(); batchEventSource = null; }
+  document.getElementById('batch-progress-area').classList.add('hidden');
+  submitBtn.disabled = false;
+});
+
+function showError(msg) {
+  document.getElementById('batch-progress-area').classList.add('hidden');
   document.getElementById('batch-results').innerHTML =
     `<div class="error-banner"><strong>エラー</strong>${msg}</div>`;
-});
+  submitBtn.disabled = false;
+}
 </script>
 {% endblock %}

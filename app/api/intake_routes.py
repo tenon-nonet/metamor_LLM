@@ -229,6 +229,7 @@ async def submit_form(request: Request, submission: FormSubmission):
 # ===== バッチ処理 =====
 
 _MAX_BATCH_FILES = 10
+_batch_job_queues: dict[str, asyncio.Queue] = {}
 
 
 @intake_router.get("/batch", response_class=HTMLResponse)
@@ -237,12 +238,128 @@ async def batch_page(request: Request):
     return templates.TemplateResponse(request, "intake/batch.html", {"saved_templates": saved_templates})
 
 
+@intake_router.post("/batch/start")
+async def batch_start(
+    files: list[UploadFile] = File(...),
+    template_id: str | None = Form(None),
+):
+    """バッチ解析ジョブを開始。job_id とファイル数を返す。"""
+    if len(files) > _MAX_BATCH_FILES:
+        raise HTTPException(status_code=422, detail=f"最大 {_MAX_BATCH_FILES} 件まで処理できます。")
+
+    tmpl: DocumentTemplate | None = None
+    if template_id:
+        tmpl = await template_store.get(template_id)
+        if tmpl is None:
+            raise HTTPException(status_code=404, detail="テンプレートが見つかりません。")
+
+    file_list = []
+    for f in files:
+        data = await f.read()
+        if len(data) > settings.max_upload_bytes:
+            raise HTTPException(status_code=413, detail=f"「{f.filename}」はサイズ制限を超えています。")
+        file_list.append({
+            "data": data,
+            "filename": f.filename or "unknown",
+            "content_type": f.content_type or "application/octet-stream",
+        })
+
+    job_id = hashlib.sha256(
+        b"".join(f["filename"].encode() for f in file_list) + str(id(file_list)).encode()
+    ).hexdigest()[:16]
+    queue: asyncio.Queue = asyncio.Queue()
+    _batch_job_queues[job_id] = queue
+
+    asyncio.create_task(_batch_task(job_id=job_id, file_list=file_list, tmpl=tmpl))
+    return {"job_id": job_id, "file_count": len(file_list)}
+
+
+async def _batch_task(job_id: str, file_list: list[dict], tmpl: DocumentTemplate | None) -> None:
+    queue = _batch_job_queues.get(job_id)
+    if not queue:
+        return
+
+    async def emit(event_type: str, **kwargs):
+        await queue.put({"type": event_type, "data": kwargs})
+
+    results = []
+    cfg = settings.to_intake_config()
+
+    async def _process_one(idx: int, f: dict):
+        await emit("file_start", index=idx, filename=f["filename"], total=len(file_list))
+        try:
+            cache_key = _file_hash(f["data"], str(tmpl.id) if tmpl else None)
+            cached = await cache_store.get(cache_key)
+            if cached:
+                result = _parse_cached(cached)
+            else:
+                result = await intake_service.analyze(
+                    filename=f["filename"],
+                    content_type=f["content_type"],
+                    data=f["data"],
+                    template=tmpl,
+                )
+                await cache_store.save(cache_key, result)
+            results.append({"filename": f["filename"], "error": None, "result": result})
+            await emit("file_done", index=idx, filename=f["filename"], success=True)
+        except Exception as exc:
+            results.append({"filename": f["filename"], "error": str(exc), "result": None})
+            await emit("file_done", index=idx, filename=f["filename"], success=False, error=str(exc))
+
+    # 最大3並列で処理
+    sem = asyncio.Semaphore(3)
+    async def _guarded(idx, f):
+        async with sem:
+            await _process_one(idx, f)
+
+    await asyncio.gather(*[_guarded(i, f) for i, f in enumerate(file_list)])
+
+    tmpl_batch = templates.env.get_template("intake/batch_result.html")
+    html = tmpl_batch.render(results=results)
+    await emit("batch_complete", html=html, total=len(file_list),
+               success=sum(1 for r in results if not r["error"]),
+               failed=sum(1 for r in results if r["error"]))
+    _batch_job_queues.pop(job_id, None)
+
+
+@intake_router.get("/batch/events/{job_id}")
+async def batch_events(job_id: str, request: Request):
+    """バッチ解析の進捗を SSE で配信する。"""
+    queue = _batch_job_queues.get(job_id)
+    if not queue:
+        raise HTTPException(status_code=404, detail="Job not found or already completed.")
+
+    async def generator():
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=300.0)
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+                    continue
+                payload = json.dumps(event["data"], ensure_ascii=False)
+                yield f"event: {event['type']}\ndata: {payload}\n\n"
+                if event["type"] == "batch_complete":
+                    break
+        finally:
+            _batch_job_queues.pop(job_id, None)
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @intake_router.post("/batch")
 async def analyze_batch(
     request: Request,
     files: list[UploadFile] = File(...),
     template_id: str | None = Form(None),
 ):
+    """後方互換: JSON API としてバッチ解析（非 SSE）。"""
     if len(files) > _MAX_BATCH_FILES:
         raise HTTPException(status_code=422, detail=f"最大 {_MAX_BATCH_FILES} 件まで処理できます。")
 
@@ -256,10 +373,7 @@ async def analyze_batch(
     for f in files:
         data = await f.read()
         if len(data) > settings.max_upload_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail=f"「{f.filename}」はサイズ制限を超えています。",
-            )
+            raise HTTPException(status_code=413, detail=f"「{f.filename}」はサイズ制限を超えています。")
         file_list.append({
             "data": data,
             "filename": f.filename or "unknown",
@@ -276,8 +390,6 @@ async def analyze_batch(
         else:
             results.append({"filename": f["filename"], "error": None, "result": res})
 
-    if request.headers.get("HX-Request") == "true":
-        return templates.TemplateResponse(request, "intake/batch_result.html", {"results": results})
     return [
         {
             "filename": r["filename"],
