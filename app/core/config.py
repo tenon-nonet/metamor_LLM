@@ -1,7 +1,13 @@
-from pydantic_settings import BaseSettings
+"""FastAPI アプリ用の設定。metamor_llm.IntakeConfig を .env から初期化する。"""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from metamor_llm.config import IntakeConfig
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
     # アプリ設定
     app_name: str = "metamor-LLM"
     debug: bool = False
@@ -9,6 +15,8 @@ class Settings(BaseSettings):
     # Ollama設定
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
+    vision_model: str = "qwen2.5vl:7b"
+    vision_max_image_side: int = 1500
 
     # API設定
     api_host: str = "0.0.0.0"
@@ -17,17 +25,24 @@ class Settings(BaseSettings):
     # 書類取り込み設定
     upload_dir: str = "uploads"
     templates_dir: str = "data/templates"
+    history_dir: str = "data/history"
     max_upload_bytes: int = 20 * 1024 * 1024  # 20MB
     intake_max_text_chars: int = 12000
     tesseract_cmd: str = "tesseract"
 
-    # Vision LLM設定（画像・スキャン書類用）
-    vision_model: str = "qwen2.5vl:7b"
-    vision_max_image_side: int = 1500  # 送信前にリサイズする最長辺（px）
+    # Webhook設定
+    webhook_url: str | None = None
+    webhook_secret: str | None = None  # X-Webhook-Secret ヘッダー用
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+    def to_intake_config(self) -> IntakeConfig:
+        """metamor_llm ライブラリ用の IntakeConfig に変換する。"""
+        return IntakeConfig(
+            ollama_url=self.ollama_base_url,
+            model=self.ollama_model,
+            vision_model=self.vision_model,
+            max_text_chars=self.intake_max_text_chars,
+            vision_max_image_side=self.vision_max_image_side,
+        )
 
 
 settings = Settings()

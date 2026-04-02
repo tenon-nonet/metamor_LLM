@@ -3,12 +3,15 @@
 """
 
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app.api.schemas import DocumentAnalysis, DocumentTemplate, TemplateSection
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def _dir() -> Path:
@@ -55,6 +58,7 @@ def list_all() -> list[DocumentTemplate]:
         try:
             templates.append(DocumentTemplate.model_validate_json(path.read_text(encoding="utf-8")))
         except Exception:
+            logger.warning("テンプレートファイルの読み込みに失敗しました: %s", path)
             continue
     return sorted(templates, key=lambda t: t.created_at, reverse=True)
 
@@ -66,6 +70,7 @@ def get(template_id: str) -> DocumentTemplate | None:
     try:
         return DocumentTemplate.model_validate_json(path.read_text(encoding="utf-8"))
     except Exception:
+        logger.warning("テンプレートファイルの読み込みに失敗しました: %s", path)
         return None
 
 
