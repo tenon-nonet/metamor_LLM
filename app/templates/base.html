@@ -10,10 +10,19 @@
           crossorigin="anonymous"></script>
   <script src="https://unpkg.com/htmx.org@2.0.3/dist/ext/json-enc.js"
           crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.3/Sortable.min.js"
+          crossorigin="anonymous"></script>
 </head>
 <body>
   <header>
-    <h1>metamor-LLM — 汎用書類取り込みシステム</h1>
+    <div class="header-inner">
+      <h1>metamor-LLM — 汎用書類取り込みシステム</h1>
+      <nav class="header-nav">
+        <a href="/api/v1/intake/" class="nav-link">アップロード</a>
+        <a href="/api/v1/intake/batch" class="nav-link">バッチ処理</a>
+        <a href="/api/v1/intake/history" class="nav-link">提出履歴</a>
+      </nav>
+    </div>
   </header>
   <main id="main-content">
     {% block content %}{% endblock %}

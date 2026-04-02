@@ -3,12 +3,68 @@
   <h2>送信完了</h2>
   <p style="color:#555;margin-bottom:1rem;">以下の内容で受け付けました。</p>
 
-  <pre class="result-json">{{ result | tojson(indent=2) }}</pre>
+  <pre class="result-json" id="result-json-output">{{ result | tojson(indent=2) }}</pre>
 
-  <div class="result-actions">
+  <div class="export-actions">
+    <button class="btn btn-secondary btn-sm" onclick="downloadJson()">JSON でダウンロード</button>
+    <button class="btn btn-secondary btn-sm" onclick="downloadCsv()">CSV でダウンロード</button>
+  </div>
+
+  <div class="result-actions" style="margin-top:1.25rem;">
     <button class="btn btn-primary"
             hx-get="/api/v1/intake/"
             hx-target="#main-content"
             hx-swap="innerHTML">新しい書類をアップロード</button>
+    <a href="/api/v1/intake/history" class="btn btn-secondary">提出履歴を見る</a>
   </div>
 </div>
+
+<script>
+const _resultData = {{ result | tojson }};
+
+function downloadJson() {
+  const blob = new Blob([JSON.stringify(_resultData, null, 2)], { type: 'application/json' });
+  _triggerDownload(blob, `${_resultData.title || 'result'}.json`);
+}
+
+function downloadCsv() {
+  const lines = [];
+  // フィールドデータ
+  if (_resultData.data && Object.keys(_resultData.data).length) {
+    lines.push('フィールド名,値');
+    for (const [k, v] of Object.entries(_resultData.data)) {
+      lines.push(`${_csvEscape(k)},${_csvEscape(String(v ?? ''))}`);
+    }
+    lines.push('');
+  }
+  // テーブルデータ
+  if (_resultData.tables) {
+    for (const [label, rows] of Object.entries(_resultData.tables)) {
+      lines.push(_csvEscape(label));
+      for (const row of rows) {
+        lines.push(row.map(c => _csvEscape(String(c ?? ''))).join(','));
+      }
+      lines.push('');
+    }
+  }
+  const bom = '\uFEFF'; // Excel用BOM
+  const blob = new Blob([bom + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  _triggerDownload(blob, `${_resultData.title || 'result'}.csv`);
+}
+
+function _csvEscape(s) {
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+function _triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+</script>

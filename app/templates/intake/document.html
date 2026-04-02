@@ -43,15 +43,17 @@
   <div class="doc-section">
     {% if section.label %}<h3 class="section-label">{{ section.label }}</h3>{% endif %}
     <div class="doc-table-wrap">
-      <table class="doc-table" data-section="{{ section_idx }}" data-label="{{ section.label or '' }}">
+      <table class="doc-table" data-section="{{ section_idx }}" data-label="{{ section.label or '' }}"
+             data-col-count="{{ section.headers | length }}">
         <thead>
           <tr>
             {% for h in section.headers %}
             <th>{{ h }}</th>
             {% endfor %}
+            <th class="table-action-col"></th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="tbody-{{ section_idx }}">
           {% for row in section.rows %}
           {% set row_idx = loop.index0 %}
           <tr>
@@ -77,17 +79,24 @@
               >
             </td>
             {% endfor %}
+            <td class="table-action-col">
+              <button type="button" class="btn-row-delete" title="この行を削除"
+                      onclick="deleteTableRow(this)">✕</button>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    <button type="button" class="btn btn-secondary btn-sm"
+            style="margin-top:.5rem;"
+            onclick="addTableRow({{ section_idx }})">+ 行を追加</button>
   </div>
 
   {% elif section.type == "text" %}
   <div class="doc-section doc-section--text">
     {% if section.label %}<h3 class="section-label">{{ section.label }}</h3>{% endif %}
-    <p class="doc-text-content">{{ section.content }}</p>
+    <p class="doc-text-content">{{ section.content or '' }}</p>
   </div>
   {% endif %}
 
@@ -96,6 +105,7 @@
   <div class="form-actions" style="margin-top:1.5rem;">
     <button class="btn btn-primary" id="doc-submit-btn">送信</button>
     <button class="btn btn-secondary" id="save-template-btn">テンプレートとして保存</button>
+    <button class="btn btn-secondary" id="customize-btn">フィールドをカスタマイズ</button>
     <button class="btn btn-secondary"
             hx-get="/api/v1/intake/"
             hx-target="#main-content"
@@ -119,6 +129,144 @@
 </div>
 
 <script>
+// ===== フィールドカスタマイズモード =====
+let customizeMode = false;
+let sortableInstances = [];
+
+document.getElementById('customize-btn').addEventListener('click', () => {
+  customizeMode = !customizeMode;
+  const btn = document.getElementById('customize-btn');
+
+  if (customizeMode) {
+    btn.textContent = 'カスタマイズ完了';
+    btn.classList.add('btn-primary');
+    btn.classList.remove('btn-secondary');
+    enableCustomize();
+  } else {
+    btn.textContent = 'フィールドをカスタマイズ';
+    btn.classList.remove('btn-primary');
+    btn.classList.add('btn-secondary');
+    disableCustomize();
+  }
+});
+
+function enableCustomize() {
+  // fields-grid に並び替えハンドルと削除ボタンを追加
+  document.querySelectorAll('.fields-grid').forEach(grid => {
+    grid.querySelectorAll('.doc-field').forEach(field => {
+      if (!field.querySelector('.field-handle')) {
+        const handle = document.createElement('span');
+        handle.className = 'field-handle';
+        handle.title = 'ドラッグして並び替え';
+        handle.textContent = '⠿';
+        field.prepend(handle);
+      }
+      if (!field.querySelector('.field-delete-btn')) {
+        const del = document.createElement('button');
+        del.className = 'field-delete-btn';
+        del.type = 'button';
+        del.title = 'このフィールドを削除';
+        del.textContent = '✕';
+        del.addEventListener('click', () => field.remove());
+        field.appendChild(del);
+      }
+    });
+
+    // 「フィールドを追加」ボタン
+    if (!grid.nextElementSibling?.classList.contains('add-field-btn-wrap')) {
+      const wrap = document.createElement('div');
+      wrap.className = 'add-field-btn-wrap';
+      wrap.innerHTML = `<button type="button" class="btn btn-secondary btn-sm add-field-btn">+ フィールドを追加</button>`;
+      wrap.querySelector('.add-field-btn').addEventListener('click', () => addField(grid));
+      grid.insertAdjacentElement('afterend', wrap);
+    }
+
+    const inst = Sortable.create(grid, {
+      handle: '.field-handle',
+      animation: 150,
+      ghostClass: 'sortable-ghost',
+    });
+    sortableInstances.push(inst);
+  });
+}
+
+function disableCustomize() {
+  sortableInstances.forEach(s => s.destroy());
+  sortableInstances = [];
+  document.querySelectorAll('.field-handle, .field-delete-btn').forEach(el => el.remove());
+  document.querySelectorAll('.add-field-btn-wrap').forEach(el => el.remove());
+}
+
+function addField(grid) {
+  const div = document.createElement('div');
+  div.className = 'doc-field';
+  const uid = 'custom_' + Date.now();
+  div.innerHTML = `
+    <span class="field-handle" title="ドラッグして並び替え">⠿</span>
+    <label>
+      <input type="text" class="field-label-edit" placeholder="ラベル名" style="border:none;background:transparent;font-weight:600;width:100%;">
+    </label>
+    <input type="text" data-field-name="${uid}" placeholder="値を入力">
+    <button type="button" class="field-delete-btn" title="このフィールドを削除">✕</button>`;
+  div.querySelector('.field-delete-btn').addEventListener('click', () => div.remove());
+  // ラベル編集でdata-field-nameを更新
+  const labelInput = div.querySelector('.field-label-edit');
+  const valueInput = div.querySelector('[data-field-name]');
+  labelInput.addEventListener('input', () => {
+    const name = labelInput.value.trim().toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '') || uid;
+    valueInput.dataset.fieldName = name;
+  });
+  grid.appendChild(div);
+
+  // Sortableインスタンスに追加
+  if (sortableInstances.length > 0) {
+    const idx = Array.from(document.querySelectorAll('.fields-grid')).indexOf(grid);
+    // すでに登録済みなので追加不要
+  }
+}
+
+// ===== テーブル行の追加・削除 =====
+function addTableRow(sectionIdx) {
+  const tbody = document.getElementById(`tbody-${sectionIdx}`);
+  const table = tbody.closest('table');
+  const colCount = parseInt(table.dataset.colCount) || 0;
+  const newRowIdx = tbody.querySelectorAll('tr').length;
+
+  const tr = document.createElement('tr');
+  for (let c = 0; c < colCount; c++) {
+    const td = document.createElement('td');
+    const inp = document.createElement('input');
+    inp.className = 'table-cell-input';
+    inp.type = 'text';
+    inp.value = '';
+    inp.dataset.section = sectionIdx;
+    inp.dataset.row = newRowIdx;
+    inp.dataset.col = c;
+    td.appendChild(inp);
+    tr.appendChild(td);
+  }
+  const actionTd = document.createElement('td');
+  actionTd.className = 'table-action-col';
+  actionTd.innerHTML = `<button type="button" class="btn-row-delete" title="この行を削除" onclick="deleteTableRow(this)">✕</button>`;
+  tr.appendChild(actionTd);
+  tbody.appendChild(tr);
+  tr.querySelector('input')?.focus();
+}
+
+function deleteTableRow(btn) {
+  const tr = btn.closest('tr');
+  const tbody = tr.closest('tbody');
+  if (tbody.querySelectorAll('tr').length <= 1) return; // 最低1行は残す
+  tr.remove();
+  // row インデックスを再採番
+  tbody.querySelectorAll('tr').forEach((row, ri) => {
+    row.querySelectorAll('.table-cell-input').forEach(inp => {
+      inp.dataset.row = ri;
+    });
+  });
+}
+
+// ===== フォーム送信 =====
 document.getElementById('doc-submit-btn').addEventListener('click', async () => {
   // フィールド値を収集
   const data = {};
@@ -130,7 +278,7 @@ document.getElementById('doc-submit-btn').addEventListener('click', async () => 
   const tables = {};
   document.querySelectorAll('.doc-table').forEach(tbl => {
     const label = tbl.dataset.label || ('table_' + tbl.dataset.section);
-    const headers = Array.from(tbl.querySelectorAll('thead th')).map(th => th.textContent.trim());
+    const headers = Array.from(tbl.querySelectorAll('thead th:not(.table-action-col)')).map(th => th.textContent.trim());
     const rowsMap = {};
     tbl.querySelectorAll('.table-cell-input').forEach(inp => {
       const r = inp.dataset.row;
@@ -159,7 +307,7 @@ document.getElementById('doc-submit-btn').addEventListener('click', async () => 
   document.getElementById('form-container').innerHTML = html;
 });
 
-// テンプレート保存モーダル
+// ===== テンプレート保存モーダル =====
 const modal = document.getElementById('save-template-modal');
 document.getElementById('save-template-btn').addEventListener('click', () => {
   modal.classList.remove('hidden');
