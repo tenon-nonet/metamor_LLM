@@ -19,13 +19,7 @@
       <h2>書類をアップロード</h2>
       <p>ファイルをアップロードすると、LLMが内容を解析して入力フォームを自動生成します。</p>
 
-      <form id="upload-form"
-            hx-post="/api/v1/intake/analyze"
-            hx-target="#form-container"
-            hx-swap="innerHTML"
-            hx-encoding="multipart/form-data"
-            hx-indicator="#progress-indicator">
-
+      <form id="upload-form">
         <div class="drop-zone" id="drop-zone">
           <input type="file" name="file" id="file-input"
                  accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.tiff,.bmp,.webp,.csv,.txt">
@@ -57,19 +51,31 @@
         {% endif %}
 
         <div class="form-actions" style="margin-top:1.25rem;">
-          <button type="submit" class="btn btn-primary">フォームを生成</button>
+          <button type="submit" class="btn btn-primary" id="submit-btn" disabled>フォームを生成</button>
         </div>
       </form>
 
-      <div id="progress-indicator" class="progress-indicator htmx-indicator">
-        <div class="progress-bar-track">
-          <div class="progress-bar-fill"></div>
+      {# 進捗表示 #}
+      <div id="progress-area" class="progress-area hidden">
+        <div class="step-list" id="step-list">
+          <div class="step pending" id="step-1">
+            <span class="step-icon">○</span>
+            <span class="step-label">書類を読み込み中...</span>
+          </div>
+          <div class="step pending" id="step-2">
+            <span class="step-icon">○</span>
+            <span class="step-label">LLMで書類を解析中...</span>
+          </div>
+          <div class="step pending" id="step-3">
+            <span class="step-icon">○</span>
+            <span class="step-label">フォームを生成中...</span>
+          </div>
         </div>
-        <p class="progress-label">LLMが書類を解析中<span class="dots"></span></p>
+        <button type="button" class="btn btn-secondary btn-sm" id="cancel-btn" style="margin-top:.75rem;">キャンセル</button>
       </div>
     </div>
 
-    {# テンプレート管理パネル（初期非表示）#}
+    {# テンプレート管理パネル #}
     {% if saved_templates %}
     <div class="template-manage-panel hidden" id="template-manage-panel">
       <div class="template-manage-header">
@@ -97,106 +103,170 @@
 </div>
 
 <script>
-// HTMX エラーレスポンスをフォームコンテナに表示
-document.body.addEventListener('htmx:responseError', function(e) {
-  let msg = '解析中にエラーが発生しました。';
-  try {
-    const body = JSON.parse(e.detail.xhr.responseText);
-    if (body.detail) msg = body.detail;
-  } catch (_) {}
+// ===== ファイル選択・プレビュー =====
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+const filenameDisplay = document.getElementById('selected-filename');
+const previewPane = document.getElementById('preview-pane');
+const submitBtn = document.getElementById('submit-btn');
+let previewObjectUrl = null;
+
+function showPreview(file) {
+  filenameDisplay.textContent = file.name;
+  submitBtn.disabled = false;
+
+  if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+  previewObjectUrl = URL.createObjectURL(file);
+  const sizeMB = (file.size / 1024 / 1024).toFixed(2);
+  const caption = `<p class="preview-caption">${file.name} (${sizeMB} MB)</p>`;
+
+  if (file.type.startsWith('image/')) {
+    previewPane.innerHTML = `<div class="preview-image-wrap"><img src="${previewObjectUrl}" alt="${file.name}" class="preview-img">${caption}</div>`;
+  } else if (file.type === 'application/pdf') {
+    previewPane.innerHTML = `<div class="preview-pdf-wrap"><embed src="${previewObjectUrl}" type="application/pdf" class="preview-pdf">${caption}</div>`;
+  } else {
+    const ext = file.name.split('.').pop().toUpperCase();
+    const icons = {XLS:'📊',XLSX:'📊',CSV:'📊',DOC:'📝',DOCX:'📝',PPT:'📋',PPTX:'📋',TXT:'📄'};
+    const icon = icons[ext] || '📄';
+    previewPane.innerHTML = `<div class="preview-file-info"><div class="preview-file-icon">${icon}</div><p class="preview-file-name">${file.name}</p><p class="preview-file-meta">${ext} &middot; ${sizeMB} MB</p></div>`;
+  }
+}
+
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) showPreview(fileInput.files[0]); });
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files[0]) {
+    const dt = new DataTransfer();
+    dt.items.add(e.dataTransfer.files[0]);
+    fileInput.files = dt.files;
+    showPreview(e.dataTransfer.files[0]);
+  }
+});
+window.addEventListener('pagehide', () => { if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl); });
+
+// ===== SSE 解析フロー =====
+let currentEventSource = null;
+
+function setStep(step, status) {
+  // status: 'active' | 'done' | 'pending'
+  const el = document.getElementById(`step-${step}`);
+  if (!el) return;
+  el.className = `step ${status}`;
+  const icon = el.querySelector('.step-icon');
+  icon.textContent = status === 'done' ? '✓' : status === 'active' ? '⟳' : '○';
+}
+
+function showProgress() {
+  document.getElementById('progress-area').classList.remove('hidden');
+  document.querySelector('.upload-card form').style.pointerEvents = 'none';
+  document.querySelector('.upload-card form').style.opacity = '0.5';
+}
+
+function hideProgress() {
+  document.getElementById('progress-area').classList.add('hidden');
+  document.querySelector('.upload-card form').style.pointerEvents = '';
+  document.querySelector('.upload-card form').style.opacity = '';
+  setStep(1, 'pending'); setStep(2, 'pending'); setStep(3, 'pending');
+}
+
+function showError(msg) {
+  hideProgress();
   document.getElementById('form-container').innerHTML =
     `<div class="error-banner"><strong>エラー</strong>${msg}</div>`;
+}
+
+document.getElementById('upload-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  if (!fileInput.files[0]) return;
+  showProgress();
+  setStep(1, 'active');
+
+  const formData = new FormData();
+  formData.append('file', fileInput.files[0]);
+  const templateId = document.getElementById('template-select')?.value || '';
+  if (templateId) formData.append('template_id', templateId);
+
+  let jobId;
+  try {
+    const res = await fetch('/api/v1/intake/analyze/start', { method: 'POST', body: formData });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'アップロードに失敗しました。' }));
+      showError(err.detail || 'アップロードに失敗しました。');
+      return;
+    }
+    const body = await res.json();
+    jobId = body.job_id;
+  } catch (err) {
+    showError('ネットワークエラーが発生しました。');
+    return;
+  }
+
+  // SSE で進捗を受信
+  if (currentEventSource) currentEventSource.close();
+  const source = new EventSource(`/api/v1/intake/analyze/events/${jobId}`);
+  currentEventSource = source;
+
+  source.addEventListener('status', (ev) => {
+    const d = JSON.parse(ev.data);
+    // ステップインジケーター更新
+    for (let i = 1; i < d.step; i++) setStep(i, 'done');
+    setStep(d.step, 'active');
+    // ラベル更新
+    const label = document.querySelector(`#step-${d.step} .step-label`);
+    if (label) label.textContent = d.message;
+  });
+
+  source.addEventListener('complete', (ev) => {
+    source.close();
+    currentEventSource = null;
+    const d = JSON.parse(ev.data);
+    for (let i = 1; i <= 3; i++) setStep(i, 'done');
+    setTimeout(() => {
+      hideProgress();
+      document.getElementById('form-container').innerHTML = d.html;
+      document.getElementById('form-container').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 300);
+  });
+
+  source.addEventListener('analysis_error', (ev) => {
+    source.close();
+    currentEventSource = null;
+    const d = JSON.parse(ev.data);
+    showError(d.message);
+  });
+
+  source.onerror = () => {
+    source.close();
+    currentEventSource = null;
+    showError('接続エラーが発生しました。ページを再読み込みしてお試しください。');
+  };
 });
 
-// 解析完了後に結果までスクロール
-document.body.addEventListener('htmx:afterSwap', function(e) {
-  if (e.detail.target.id === 'form-container') {
-    e.detail.target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
+document.getElementById('cancel-btn').addEventListener('click', () => {
+  if (currentEventSource) { currentEventSource.close(); currentEventSource = null; }
+  hideProgress();
 });
-</script>
 
-<script>
-  const dropZone = document.getElementById('drop-zone');
-  const fileInput = document.getElementById('file-input');
-  const filenameDisplay = document.getElementById('selected-filename');
-  const previewPane = document.getElementById('preview-pane');
-  let previewObjectUrl = null;
+// ===== テンプレート管理パネル =====
+const manageBtn = document.getElementById('manage-templates-btn');
+const managePanel = document.getElementById('template-manage-panel');
+const closeManageBtn = document.getElementById('close-manage-btn');
+if (manageBtn && managePanel) {
+  manageBtn.addEventListener('click', () => managePanel.classList.toggle('hidden'));
+  closeManageBtn.addEventListener('click', () => managePanel.classList.add('hidden'));
+}
 
-  function showPreview(file) {
-    filenameDisplay.textContent = file.name;
-
-    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
-    previewObjectUrl = URL.createObjectURL(file);
-
-    const sizeMB = (file.size / 1024 / 1024).toFixed(2);
-    const caption = `<p class="preview-caption">${file.name} (${sizeMB} MB)</p>`;
-
-    if (file.type.startsWith('image/')) {
-      previewPane.innerHTML = `
-        <div class="preview-image-wrap">
-          <img src="${previewObjectUrl}" alt="${file.name}" class="preview-img">
-          ${caption}
-        </div>`;
-    } else if (file.type === 'application/pdf') {
-      previewPane.innerHTML = `
-        <div class="preview-pdf-wrap">
-          <embed src="${previewObjectUrl}" type="application/pdf" class="preview-pdf">
-          ${caption}
-        </div>`;
-    } else {
-      const ext = file.name.split('.').pop().toUpperCase();
-      const icons = {XLS:'📊',XLSX:'📊',CSV:'📊',DOC:'📝',DOCX:'📝',PPT:'📋',PPTX:'📋',TXT:'📄'};
-      const icon = icons[ext] || '📄';
-      previewPane.innerHTML = `
-        <div class="preview-file-info">
-          <div class="preview-file-icon">${icon}</div>
-          <p class="preview-file-name">${file.name}</p>
-          <p class="preview-file-meta">${ext} &middot; ${sizeMB} MB</p>
-        </div>`;
-    }
+async function deleteTemplate(id) {
+  if (!confirm('このテンプレートを削除しますか？')) return;
+  const res = await fetch(`/api/v1/intake/templates/${id}`, { method: 'DELETE' });
+  if (res.ok) {
+    document.getElementById(`tmpl-${id}`)?.remove();
+    document.querySelector(`#template-select option[value="${id}"]`)?.remove();
   }
-
-  fileInput.addEventListener('change', () => {
-    if (fileInput.files[0]) showPreview(fileInput.files[0]);
-  });
-
-  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
-  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-  dropZone.addEventListener('drop', e => {
-    e.preventDefault();
-    dropZone.classList.remove('dragover');
-    if (e.dataTransfer.files[0]) {
-      const dt = new DataTransfer();
-      dt.items.add(e.dataTransfer.files[0]);
-      fileInput.files = dt.files;
-      showPreview(e.dataTransfer.files[0]);
-    }
-  });
-
-  window.addEventListener('pagehide', () => {
-    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
-  });
-
-  // テンプレート管理パネル
-  const manageBtn = document.getElementById('manage-templates-btn');
-  const managePanel = document.getElementById('template-manage-panel');
-  const closeManageBtn = document.getElementById('close-manage-btn');
-
-  if (manageBtn && managePanel) {
-    manageBtn.addEventListener('click', () => managePanel.classList.toggle('hidden'));
-    closeManageBtn.addEventListener('click', () => managePanel.classList.add('hidden'));
-  }
-
-  async function deleteTemplate(id) {
-    if (!confirm('このテンプレートを削除しますか？')) return;
-    const res = await fetch(`/api/v1/intake/templates/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      document.getElementById(`tmpl-${id}`)?.remove();
-      // セレクトボックスからも削除
-      const opt = document.querySelector(`#template-select option[value="${id}"]`);
-      opt?.remove();
-    }
-  }
+}
 </script>
 {% endblock %}
