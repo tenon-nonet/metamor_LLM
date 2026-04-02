@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}バッチ処理 — metamor-LLM{% endblock %}
+
+{% block content %}
+<div class="batch-page">
+  <div class="batch-header">
+    <h2>バッチ処理</h2>
+    <p>複数のファイルを一括でアップロードし、まとめて解析します。</p>
+  </div>
+
+  <div class="upload-card">
+    <form id="batch-form"
+          hx-post="/api/v1/intake/batch"
+          hx-target="#batch-results"
+          hx-swap="innerHTML"
+          hx-encoding="multipart/form-data"
+          hx-indicator="#batch-progress">
+
+      <div class="drop-zone" id="batch-drop-zone">
+        <input type="file" name="files" id="batch-file-input" multiple
+               accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.tiff,.bmp,.webp,.csv,.txt">
+        <label for="batch-file-input">
+          <span>ファイルを選択（複数可）</span> またはここにドラッグ＆ドロップ
+        </label>
+        <p class="file-types">対応形式: PDF / Word / Excel / PowerPoint / 画像 / CSV / テキスト（最大10件）</p>
+        <ul id="batch-file-list" class="batch-file-list"></ul>
+      </div>
+
+      {% if saved_templates %}
+      <div class="template-select-wrap">
+        <label for="batch-template-select" class="template-select-label">
+          テンプレートを使用する <span class="template-badge">高速・高精度</span>
+        </label>
+        <select name="template_id" id="batch-template-select" class="template-select">
+          <option value="">使用しない（初回解析）</option>
+          {% for tmpl in saved_templates %}
+          <option value="{{ tmpl.id }}">{{ tmpl.name }} — {{ tmpl.title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% else %}
+      <input type="hidden" name="template_id" value="">
+      {% endif %}
+
+      <div class="form-actions" style="margin-top:1.25rem;">
+        <button type="submit" class="btn btn-primary" id="batch-submit-btn" disabled>
+          一括解析
+        </button>
+        <a href="/api/v1/intake/" class="btn btn-secondary">単一ファイルへ戻る</a>
+      </div>
+    </form>
+
+    <div id="batch-progress" class="progress-indicator htmx-indicator">
+      <div class="progress-bar-track">
+        <div class="progress-bar-fill"></div>
+      </div>
+      <p class="progress-label">LLMが書類を一括解析中<span class="dots"></span></p>
+    </div>
+  </div>
+
+  <div id="batch-results" style="margin-top:1.5rem;"></div>
+</div>
+
+<script>
+const fileInput = document.getElementById('batch-file-input');
+const fileList = document.getElementById('batch-file-list');
+const submitBtn = document.getElementById('batch-submit-btn');
+const dropZone = document.getElementById('batch-drop-zone');
+
+function updateFileList() {
+  fileList.innerHTML = '';
+  const files = Array.from(fileInput.files);
+  files.forEach((f, i) => {
+    const li = document.createElement('li');
+    li.className = 'batch-file-item';
+    const sizeMB = (f.size / 1024 / 1024).toFixed(2);
+    li.innerHTML = `<span class="batch-file-name">${f.name}</span><span class="batch-file-size">${sizeMB} MB</span>`;
+    fileList.appendChild(li);
+  });
+  submitBtn.disabled = files.length === 0;
+}
+
+fileInput.addEventListener('change', updateFileList);
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  const dt = new DataTransfer();
+  Array.from(e.dataTransfer.files).forEach(f => dt.items.add(f));
+  fileInput.files = dt.files;
+  updateFileList();
+});
+
+document.body.addEventListener('htmx:responseError', function(e) {
+  let msg = 'バッチ解析中にエラーが発生しました。';
+  try {
+    const body = JSON.parse(e.detail.xhr.responseText);
+    if (body.detail) msg = body.detail;
+  } catch (_) {}
+  document.getElementById('batch-results').innerHTML =
+    `<div class="error-banner"><strong>エラー</strong>${msg}</div>`;
+});
+</script>
+{% endblock %}

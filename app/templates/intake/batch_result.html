@@ -1,0 +1,100 @@
+{# バッチ処理結果の HTMX partial #}
+<div class="batch-results-wrap">
+  <h3 class="batch-results-title">解析結果 <span class="history-count">{{ results | length }} 件</span></h3>
+
+  {% for item in results %}
+  <div class="batch-result-card {% if item.error %}batch-result-error{% endif %}">
+    <div class="batch-result-header">
+      <span class="batch-result-filename">{{ item.filename }}</span>
+      {% if item.error %}
+        <span class="batch-result-badge batch-result-badge--error">エラー</span>
+      {% elif item.result.render_mode == 'spreadsheet' %}
+        <span class="batch-result-badge batch-result-badge--spreadsheet">スプレッドシート</span>
+      {% else %}
+        <span class="batch-result-badge batch-result-badge--document">ドキュメント</span>
+      {% endif %}
+    </div>
+
+    {% if item.error %}
+      <p class="batch-result-error-msg">{{ item.error }}</p>
+    {% elif item.result.render_mode == 'document' %}
+      <div class="batch-result-summary">
+        <strong>{{ item.result.title }}</strong>
+        <span class="history-meta">{{ item.result.sections | length }} セクション</span>
+      </div>
+      <details class="batch-result-details">
+        <summary>フィールド詳細を表示</summary>
+        {% for section in item.result.sections %}
+          {% if section.type == 'fields' %}
+          <div class="batch-field-group">
+            {% if section.label %}<p class="batch-field-label">{{ section.label }}</p>{% endif %}
+            <dl class="batch-field-list">
+              {% for field in section.items %}
+              <dt>{{ field.label }}</dt>
+              <dd>{{ field.value or '—' }}</dd>
+              {% endfor %}
+            </dl>
+          </div>
+          {% endif %}
+        {% endfor %}
+      </details>
+      <div class="batch-result-actions">
+        <button class="btn btn-secondary btn-sm" onclick="downloadBatchJson({{ loop.index0 }})">JSON</button>
+        <button class="btn btn-secondary btn-sm" onclick="downloadBatchCsv({{ loop.index0 }})">CSV</button>
+      </div>
+    {% else %}
+      <div class="batch-result-summary">
+        <strong>{{ item.result.filename }}</strong>
+        <span class="history-meta">{{ item.result.sheets | length }} シート</span>
+      </div>
+      <div class="batch-result-actions">
+        <button class="btn btn-secondary btn-sm" onclick="downloadBatchJson({{ loop.index0 }})">JSON</button>
+      </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<script>
+const _batchResults = {{ results | tojson }};
+
+function downloadBatchJson(idx) {
+  const item = _batchResults[idx];
+  const blob = new Blob([JSON.stringify(item.result, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = item.filename.replace(/\.[^.]+$/, '') + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function downloadBatchCsv(idx) {
+  const item = _batchResults[idx];
+  const result = item.result;
+  if (!result || result.render_mode !== 'document') return;
+  const lines = ['フィールド名,値'];
+  for (const section of result.sections) {
+    if (section.type === 'fields') {
+      for (const f of section.items) {
+        const v = f.value ?? '';
+        lines.push(`${_csvEsc(f.label)},${_csvEsc(String(v))}`);
+      }
+    }
+  }
+  const bom = '\uFEFF';
+  const blob = new Blob([bom + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = item.filename.replace(/\.[^.]+$/, '') + '.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function _csvEsc(s) {
+  return (s.includes(',') || s.includes('"') || s.includes('\n'))
+    ? '"' + s.replace(/"/g, '""') + '"'
+    : s;
+}
+</script>
