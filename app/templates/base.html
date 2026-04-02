@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -21,9 +21,27 @@
         <a href="/api/v1/intake/" class="nav-link">アップロード</a>
         <a href="/api/v1/intake/batch" class="nav-link">バッチ処理</a>
         <a href="/api/v1/intake/history" class="nav-link">提出履歴</a>
+        <button class="btn-theme-toggle" id="theme-toggle" title="ダークモード切替" aria-label="テーマ切替">🌙</button>
       </nav>
     </div>
   </header>
+  <script>
+    (function() {
+      const saved = localStorage.getItem('theme') || 'light';
+      document.documentElement.setAttribute('data-theme', saved);
+      document.addEventListener('DOMContentLoaded', () => {
+        const btn = document.getElementById('theme-toggle');
+        if (btn) btn.textContent = saved === 'dark' ? '☀️' : '🌙';
+        btn && btn.addEventListener('click', () => {
+          const current = document.documentElement.getAttribute('data-theme');
+          const next = current === 'dark' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', next);
+          localStorage.setItem('theme', next);
+          btn.textContent = next === 'dark' ? '☀️' : '🌙';
+        });
+      });
+    })();
+  </script>
   <main id="main-content">
     {% block content %}{% endblock %}
   </main>

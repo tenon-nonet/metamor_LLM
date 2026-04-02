@@ -266,45 +266,99 @@ function deleteTableRow(btn) {
   });
 }
 
+// ===== バリデーション =====
+function validateForm() {
+  let firstInvalid = null;
+  const errors = [];
+
+  document.querySelectorAll('[data-field-name][required]').forEach(el => {
+    el.classList.remove('field-invalid');
+    if (!el.value.trim()) {
+      el.classList.add('field-invalid');
+      errors.push(el.closest('.doc-field')?.querySelector('label')?.textContent?.replace('*','').trim() || el.dataset.fieldName);
+      if (!firstInvalid) firstInvalid = el;
+    }
+  });
+
+  if (errors.length > 0) {
+    firstInvalid?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    firstInvalid?.focus();
+    showValidationError(`必須項目が未入力です: ${errors.slice(0,3).join('、')}${errors.length > 3 ? ` 他 ${errors.length-3} 件` : ''}`);
+    return false;
+  }
+
+  hideValidationError();
+  return true;
+}
+
+function showValidationError(msg) {
+  let banner = document.getElementById('validation-error-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'validation-error-banner';
+    banner.className = 'error-banner';
+    banner.style.marginBottom = '1rem';
+    document.getElementById('document-root').prepend(banner);
+  }
+  banner.innerHTML = `<strong>入力エラー</strong>${msg}`;
+  banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function hideValidationError() {
+  document.getElementById('validation-error-banner')?.remove();
+}
+
 // ===== フォーム送信 =====
 document.getElementById('doc-submit-btn').addEventListener('click', async () => {
-  // フィールド値を収集
-  const data = {};
-  document.querySelectorAll('[data-field-name]').forEach(el => {
-    data[el.dataset.fieldName] = el.value;
-  });
+  if (!validateForm()) return;
 
-  // テーブルデータを収集
-  const tables = {};
-  document.querySelectorAll('.doc-table').forEach(tbl => {
-    const label = tbl.dataset.label || ('table_' + tbl.dataset.section);
-    const headers = Array.from(tbl.querySelectorAll('thead th:not(.table-action-col)')).map(th => th.textContent.trim());
-    const rowsMap = {};
-    tbl.querySelectorAll('.table-cell-input').forEach(inp => {
-      const r = inp.dataset.row;
-      if (!rowsMap[r]) rowsMap[r] = {};
-      rowsMap[r][inp.dataset.col] = inp.value;
+  const btn = document.getElementById('doc-submit-btn');
+  btn.disabled = true;
+  btn.textContent = '送信中...';
+
+  try {
+    // フィールド値を収集
+    const data = {};
+    document.querySelectorAll('[data-field-name]').forEach(el => {
+      data[el.dataset.fieldName] = el.value;
     });
-    const rows = Object.values(rowsMap).map(row =>
-      Object.keys(row).sort((a,b) => a-b).map(k => row[k])
-    );
-    tables[label] = [headers, ...rows];
-  });
 
-  const body = {
-    render_mode: 'document',
-    title: {{ doc.title | tojson }},
-    data: data,
-    tables: tables,
-  };
+    // テーブルデータを収集
+    const tables = {};
+    document.querySelectorAll('.doc-table').forEach(tbl => {
+      const label = tbl.dataset.label || ('table_' + tbl.dataset.section);
+      const headers = Array.from(tbl.querySelectorAll('thead th:not(.table-action-col)')).map(th => th.textContent.trim());
+      const rowsMap = {};
+      tbl.querySelectorAll('.table-cell-input').forEach(inp => {
+        const r = inp.dataset.row;
+        if (!rowsMap[r]) rowsMap[r] = {};
+        rowsMap[r][inp.dataset.col] = inp.value;
+      });
+      const rows = Object.values(rowsMap).map(row =>
+        Object.keys(row).sort((a,b) => a-b).map(k => row[k])
+      );
+      tables[label] = [headers, ...rows];
+    });
 
-  const res = await fetch('/api/v1/intake/submit', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
-    body: JSON.stringify(body),
-  });
-  const html = await res.text();
-  document.getElementById('form-container').innerHTML = html;
+    const body = {
+      render_mode: 'document',
+      title: {{ doc.title | tojson }},
+      data: data,
+      tables: tables,
+    };
+
+    const res = await fetch('/api/v1/intake/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
+      body: JSON.stringify(body),
+    });
+    const html = await res.text();
+    document.getElementById('form-container').innerHTML = html;
+  } catch (err) {
+    showValidationError('送信中にエラーが発生しました。再試行してください。');
+    btn.disabled = false;
+    btn.textContent = '送信';
+  }
 });
 
 // ===== テンプレート保存モーダル =====
