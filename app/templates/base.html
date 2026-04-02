@@ -21,6 +21,7 @@
         <a href="/api/v1/intake/" class="nav-link">アップロード</a>
         <a href="/api/v1/intake/batch" class="nav-link">バッチ処理</a>
         <a href="/api/v1/intake/history" class="nav-link">提出履歴</a>
+        <a href="/api/v1/health/ui" class="nav-link">状態</a>
         <button class="btn-theme-toggle" id="theme-toggle" title="ダークモード切替" aria-label="テーマ切替">🌙</button>
       </nav>
     </div>
@@ -45,5 +46,24 @@
   <main id="main-content">
     {% block content %}{% endblock %}
   </main>
+
+  {# トースト通知コンテナ #}
+  <div id="toast-container" aria-live="polite"></div>
+
+  <script>
+  // ===== グローバルトースト通知 =====
+  function showToast(message, type = 'success', duration = 3500) {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    requestAnimationFrame(() => toast.classList.add('toast-visible'));
+    setTimeout(() => {
+      toast.classList.remove('toast-visible');
+      toast.addEventListener('transitionend', () => toast.remove(), { once: true });
+    }, duration);
+  }
+  </script>
 </body>
 </html>

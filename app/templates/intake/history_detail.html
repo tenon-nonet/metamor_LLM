@@ -60,6 +60,8 @@
     <div class="export-actions">
       <button class="btn btn-secondary btn-sm" onclick="downloadJson()">JSON でダウンロード</button>
       <button class="btn btn-secondary btn-sm" onclick="downloadCsv()">CSV でダウンロード</button>
+      <a href="/api/v1/intake/history/{{ record.id }}/export/xlsx"
+         class="btn btn-secondary btn-sm" download>Excel でダウンロード</a>
     </div>
   </div>
 
@@ -119,7 +121,12 @@ function _triggerDownload(blob, filename) {
 async function deleteAndGoBack(id) {
   if (!confirm('この履歴を削除しますか？')) return;
   const res = await fetch(`/api/v1/intake/history/${id}`, { method: 'DELETE' });
-  if (res.ok) window.location.href = '/api/v1/intake/history';
+  if (res.ok) {
+    showToast('削除しました', 'success');
+    setTimeout(() => { window.location.href = '/api/v1/intake/history'; }, 800);
+  } else {
+    showToast('削除に失敗しました', 'error');
+  }
 }
 </script>
 {% endblock %}

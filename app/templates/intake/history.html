@@ -6,7 +6,10 @@
 <div class="history-page">
   <div class="history-header">
     <h2>提出履歴</h2>
-    <p class="history-count">{{ records | length }} 件{% if q %} 「{{ q }}」で絞り込み{% endif %}</p>
+    <p class="history-count">
+      {{ total }} 件{% if q %} 「{{ q }}」で絞り込み{% endif %}
+      {% if total_pages > 1 %} — {{ page }}/{{ total_pages }} ページ{% endif %}
+    </p>
   </div>
 
   {# 検索フォーム #}
@@ -59,6 +62,33 @@
   </div>
   {% endif %}
 
+  {# ページネーション #}
+  {% if total_pages > 1 %}
+  <nav class="pagination">
+    {% if page > 1 %}
+    <a href="?q={{ q }}&page={{ page - 1 }}" class="pagination-btn">&larr; 前へ</a>
+    {% else %}
+    <span class="pagination-btn pagination-disabled">&larr; 前へ</span>
+    {% endif %}
+
+    {% for p in range(1, total_pages + 1) %}
+      {% if p == page %}
+      <span class="pagination-btn pagination-current">{{ p }}</span>
+      {% elif p == 1 or p == total_pages or (p >= page - 2 and p <= page + 2) %}
+      <a href="?q={{ q }}&page={{ p }}" class="pagination-btn">{{ p }}</a>
+      {% elif p == page - 3 or p == page + 3 %}
+      <span class="pagination-btn pagination-disabled">…</span>
+      {% endif %}
+    {% endfor %}
+
+    {% if page < total_pages %}
+    <a href="?q={{ q }}&page={{ page + 1 }}" class="pagination-btn">次へ &rarr;</a>
+    {% else %}
+    <span class="pagination-btn pagination-disabled">次へ &rarr;</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+
   {# キャッシュ管理 #}
   <div class="history-admin-section">
     <details>
@@ -82,7 +112,10 @@ async function deleteRecord(id) {
     document.getElementById(`hist-${id}`)?.remove();
     const remaining = document.querySelectorAll('.history-card').length;
     document.querySelector('.history-count').textContent = `${remaining} 件`;
-    if (remaining === 0) location.reload();
+    showToast('履歴を削除しました', 'success');
+    if (remaining === 0) setTimeout(() => location.reload(), 800);
+  } else {
+    showToast('削除に失敗しました', 'error');
   }
 }
 
@@ -91,14 +124,12 @@ async function clearCache() {
   const btn = document.getElementById('clear-cache-btn');
   btn.disabled = true;
   const res = await fetch('/api/v1/intake/cache', { method: 'DELETE' });
-  const result = document.getElementById('clear-cache-result');
+  document.getElementById('clear-cache-result').textContent = '';
   if (res.ok) {
     const d = await res.json();
-    result.textContent = `✓ ${d.deleted} 件削除しました`;
-    result.style.color = 'var(--accent)';
+    showToast(`キャッシュを ${d.deleted} 件削除しました`, 'success');
   } else {
-    result.textContent = '削除に失敗しました';
-    result.style.color = '#ef4444';
+    showToast('キャッシュの削除に失敗しました', 'error');
   }
   btn.disabled = false;
 }

@@ -4,10 +4,7 @@
     <h2>{{ result.filename }}</h2>
     <div class="spreadsheet-actions">
       <button class="btn btn-primary" id="ss-submit-btn">送信</button>
-      <button class="btn btn-secondary"
-              hx-get="/api/v1/intake/"
-              hx-target="#main-content"
-              hx-swap="innerHTML">やり直す</button>
+      <a href="/api/v1/intake/" class="btn btn-secondary">やり直す</a>
     </div>
   </div>
 
@@ -100,33 +97,47 @@ document.querySelectorAll('.cell-input').forEach(input => {
 
 // 送信: 全シートのデータを収集してPOST
 document.getElementById('ss-submit-btn').addEventListener('click', async () => {
-  const sheets = {};
-  document.querySelectorAll('.sheet-content').forEach(sheetEl => {
-    const name = sheetEl.dataset.sheetName;
-    const rows = {};
-    sheetEl.querySelectorAll('.cell-input').forEach(inp => {
-      const r = inp.dataset.row;
-      if (!rows[r]) rows[r] = {};
-      rows[r][inp.dataset.col] = inp.value;
+  const btn = document.getElementById('ss-submit-btn');
+  btn.disabled = true;
+  btn.textContent = '送信中...';
+
+  try {
+    const sheets = {};
+    document.querySelectorAll('.sheet-content').forEach(sheetEl => {
+      const name = sheetEl.dataset.sheetName;
+      const rows = {};
+      sheetEl.querySelectorAll('.cell-input').forEach(inp => {
+        const r = inp.dataset.row;
+        if (!rows[r]) rows[r] = {};
+        rows[r][inp.dataset.col] = inp.value;
+      });
+      sheets[name] = Object.values(rows).map(row =>
+        Object.keys(row).sort((a,b) => a-b).map(k => row[k])
+      );
     });
-    sheets[name] = Object.values(rows).map(row =>
-      Object.keys(row).sort((a,b) => a-b).map(k => row[k])
-    );
-  });
 
-  const body = {
-    render_mode: 'spreadsheet',
-    title: '{{ result.filename }}',
-    data: {},
-    tables: sheets,
-  };
+    const body = {
+      render_mode: 'spreadsheet',
+      title: '{{ result.filename }}',
+      data: {},
+      tables: sheets,
+    };
 
-  const res = await fetch('/api/v1/intake/submit', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
-    body: JSON.stringify(body),
-  });
-  const html = await res.text();
-  document.getElementById('form-container').innerHTML = html;
+    const res = await fetch('/api/v1/intake/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) throw new Error(`送信失敗: ${res.status}`);
+    const html = await res.text();
+    document.getElementById('form-container').innerHTML = html;
+    document.getElementById('form-container').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showToast('送信が完了しました', 'success');
+  } catch (err) {
+    showToast('送信中にエラーが発生しました', 'error');
+    btn.disabled = false;
+    btn.textContent = '送信';
+  }
 });
 </script>

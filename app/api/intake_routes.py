@@ -290,10 +290,28 @@ async def analyze_batch(
 
 # ===== 履歴 =====
 
+_HISTORY_PAGE_SIZE = 20
+
+
 @intake_router.get("/history", response_class=HTMLResponse)
-async def history_page(request: Request, q: str | None = Query(None)):
-    records = await history_store.list_all(q=q)
-    return templates.TemplateResponse(request, "intake/history.html", {"records": records, "q": q or ""})
+async def history_page(
+    request: Request,
+    q: str | None = Query(None),
+    page: int = Query(1, ge=1),
+):
+    all_records = await history_store.list_all(q=q)
+    total = len(all_records)
+    total_pages = max(1, (total + _HISTORY_PAGE_SIZE - 1) // _HISTORY_PAGE_SIZE)
+    page = min(page, total_pages)
+    start = (page - 1) * _HISTORY_PAGE_SIZE
+    records = all_records[start: start + _HISTORY_PAGE_SIZE]
+    return templates.TemplateResponse(request, "intake/history.html", {
+        "records": records,
+        "q": q or "",
+        "page": page,
+        "total_pages": total_pages,
+        "total": total,
+    })
 
 
 @intake_router.get("/history/{record_id}", response_class=HTMLResponse)

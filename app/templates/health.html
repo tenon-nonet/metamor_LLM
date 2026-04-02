@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}システム状態 — metamor-LLM{% endblock %}
+
+{% block content %}
+<div style="max-width:720px;margin:0 auto;">
+  <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;">
+    <h2 style="font-size:1.35rem;">システム状態</h2>
+    <span class="status-badge status-{{ health.status }}">
+      {% if health.status == 'ok' %}正常{% elif health.status == 'degraded' %}一部異常{% else %}エラー{% endif %}
+    </span>
+    <button class="btn btn-secondary btn-sm" onclick="location.reload()">更新</button>
+  </div>
+
+  {# サービス状態 #}
+  <div class="detail-section">
+    <h3>サービス</h3>
+    <table class="detail-table">
+      <tbody>
+        <tr>
+          <td class="detail-key">Ollama 接続</td>
+          <td class="detail-value">
+            {% if health.ollama_reachable %}
+              <span class="check-ok">✓ 接続中</span> <span style="color:var(--muted);font-size:.82rem;">{{ health.ollama_url }}</span>
+            {% else %}
+              <span class="check-ng">✗ 接続不可</span> <span style="color:var(--muted);font-size:.82rem;">{{ health.ollama_url }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td class="detail-key">データベース</td>
+          <td class="detail-value">
+            {% if health.db_ok %}<span class="check-ok">✓ 正常</span>{% else %}<span class="check-ng">✗ エラー</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td class="detail-key">テキストモデル</td>
+          <td class="detail-value">
+            <code>{{ health.model }}</code>
+            {% if health.model_loaded %}<span class="model-tag model-running">メモリ常駐中</span>
+            {% else %}<span class="model-tag model-idle">待機中</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td class="detail-key">Vision モデル</td>
+          <td class="detail-value">
+            <code>{{ health.vision_model }}</code>
+            {% if health.vision_model_loaded %}<span class="model-tag model-running">メモリ常駐中</span>
+            {% else %}<span class="model-tag model-idle">待機中</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td class="detail-key">バージョン</td>
+          <td class="detail-value">{{ health.version }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  {# 利用可能モデル一覧 #}
+  <div class="detail-section">
+    <h3>Ollama インストール済みモデル
+      <span style="font-weight:400;font-size:.85rem;color:var(--muted);margin-left:.5rem;">
+        {{ health.available_models | length }} 件
+      </span>
+    </h3>
+    {% if health.available_models %}
+    <table class="detail-table">
+      <thead>
+        <tr><th>モデル名</th><th>サイズ</th><th>更新日</th></tr>
+      </thead>
+      <tbody>
+        {% for m in health.available_models %}
+        <tr>
+          <td><code>{{ m.name }}</code></td>
+          <td>{{ "%.1f GB" | format(m.size_gb) if m.size_gb else "—" }}</td>
+          <td style="color:var(--muted);font-size:.85rem;">{{ m.modified_at or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p style="color:var(--muted);font-size:.9rem;">
+      {% if health.ollama_reachable %}モデルが見つかりません。<code>ollama pull qwen2.5:7b</code> でモデルを取得してください。
+      {% else %}Ollama に接続できません。{% endif %}
+    </p>
+    {% endif %}
+  </div>
+
+  <div style="margin-top:.5rem;">
+    <a href="/api/v1/health" class="btn btn-secondary btn-sm">JSON で見る</a>
+    <a href="/api/v1/intake/" class="btn btn-secondary btn-sm">アップロードへ</a>
+  </div>
+</div>
+{% endblock %}

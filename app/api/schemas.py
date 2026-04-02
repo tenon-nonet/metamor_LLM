@@ -32,10 +32,23 @@ class GenerateResponse(BaseModel):
     model: str = Field(..., description="使用したモデル名")
 
 
+class OllamaModelInfo(BaseModel):
+    name: str
+    size_gb: float | None = None
+    modified_at: str | None = None
+
+
 class HealthResponse(BaseModel):
-    status: str
+    status: str                        # "ok" | "degraded" | "error"
+    ollama_reachable: bool
     model: str
+    vision_model: str
     ollama_url: str
+    available_models: list[OllamaModelInfo] = []
+    model_loaded: bool = False
+    vision_model_loaded: bool = False
+    db_ok: bool = True
+    version: str = "0.2.0"
 
 
 # ===== 送信 / 出力 =====

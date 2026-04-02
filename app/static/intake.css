@@ -1151,6 +1151,110 @@ details[open] .history-admin-toggle::before { content: '▼ '; }
 
 .error-banner strong { display: block; margin-bottom: .25rem; }
 
+/* ===== トースト通知 ===== */
+#toast-container {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.toast {
+  padding: .65rem 1.1rem;
+  border-radius: 7px;
+  font-size: .9rem;
+  font-weight: 500;
+  box-shadow: 0 4px 16px rgba(0,0,0,.18);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity .22s, transform .22s;
+  max-width: 320px;
+  word-break: break-word;
+}
+
+.toast-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.toast-success { background: #166534; color: #fff; }
+.toast-error   { background: #991b1b; color: #fff; }
+.toast-info    { background: var(--accent); color: #fff; }
+.toast-warning { background: #92400e; color: #fff; }
+
+/* ===== ページネーション ===== */
+.pagination {
+  display: flex;
+  gap: .35rem;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.pagination-btn {
+  display: inline-block;
+  padding: .35rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: .875rem;
+  color: var(--fg);
+  text-decoration: none;
+  background: var(--card-bg);
+  transition: background .15s, border-color .15s;
+  user-select: none;
+}
+
+a.pagination-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pagination-current {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.pagination-disabled {
+  color: var(--muted-light);
+  background: var(--border-light);
+  cursor: default;
+}
+
+/* ===== ヘルスチェック UI ===== */
+.status-badge {
+  display: inline-block;
+  padding: .25rem .7rem;
+  border-radius: 9999px;
+  font-size: .8rem;
+  font-weight: 700;
+}
+.status-ok { background: #dcfce7; color: #166534; }
+.status-degraded { background: #fef9c3; color: #854d0e; }
+.status-error { background: #fee2e2; color: #991b1b; }
+
+.check-ok { color: #16a34a; font-weight: 600; }
+.check-ng { color: #dc2626; font-weight: 600; }
+
+.model-tag {
+  display: inline-block;
+  font-size: .72rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  margin-left: .4rem;
+  vertical-align: middle;
+}
+.model-running { background: #dcfce7; color: #166534; }
+.model-idle { background: var(--border-light); color: var(--muted); }
+
 /* ===== 結果カード ===== */
 .result-record-id {
   font-size: .78rem;
