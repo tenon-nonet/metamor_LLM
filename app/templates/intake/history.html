@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}提出履歴 — metamor-LLM{% endblock %}
+
+{% block content %}
+<div class="history-page">
+  <div class="history-header">
+    <h2>提出履歴</h2>
+    <p class="history-count">{{ records | length }} 件</p>
+  </div>
+
+  {% if records %}
+  <div class="history-list">
+    {% for rec in records %}
+    <div class="history-card" id="hist-{{ rec.id }}">
+      <div class="history-card-main">
+        <div class="history-card-info">
+          <span class="history-title">{{ rec.title }}</span>
+          <span class="history-meta">
+            {{ rec.render_mode }}
+            &middot;
+            {{ rec.submitted_at[:19].replace('T', ' ') }} UTC
+          </span>
+        </div>
+        <div class="history-card-actions">
+          <a href="/api/v1/intake/history/{{ rec.id }}" class="btn btn-secondary btn-sm">詳細</a>
+          <button class="btn btn-danger btn-sm"
+                  onclick="deleteRecord('{{ rec.id }}')">削除</button>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="history-empty">
+    <p>まだ提出履歴はありません。</p>
+    <a href="/api/v1/intake/" class="btn btn-primary" style="margin-top:1rem;">書類をアップロード</a>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+async function deleteRecord(id) {
+  if (!confirm('この履歴を削除しますか？')) return;
+  const res = await fetch(`/api/v1/intake/history/${id}`, { method: 'DELETE' });
+  if (res.ok) {
+    document.getElementById(`hist-${id}`)?.remove();
+    const remaining = document.querySelectorAll('.history-card').length;
+    document.querySelector('.history-count').textContent = `${remaining} 件`;
+    if (remaining === 0) location.reload();
+  }
+}
+</script>
+{% endblock %}

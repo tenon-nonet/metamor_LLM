@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+
+{% block title %}履歴詳細 — metamor-LLM{% endblock %}
+
+{% block content %}
+<div class="history-detail-page">
+  <div class="history-detail-header">
+    <a href="/api/v1/intake/history" class="btn btn-secondary btn-sm">&larr; 履歴一覧</a>
+    <h2>{{ record.title }}</h2>
+    <p class="history-meta">
+      {{ record.render_mode }}
+      &middot;
+      提出日時: {{ record.submitted_at[:19].replace('T', ' ') }} UTC
+    </p>
+  </div>
+
+  {% if record.data %}
+  <div class="detail-section">
+    <h3>フィールドデータ</h3>
+    <table class="detail-table">
+      <thead>
+        <tr><th>フィールド名</th><th>値</th></tr>
+      </thead>
+      <tbody>
+        {% for key, value in record.data.items() %}
+        <tr>
+          <td class="detail-key">{{ key }}</td>
+          <td class="detail-value">{{ value if value is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if record.tables %}
+  {% for label, rows in record.tables.items() %}
+  <div class="detail-section">
+    <h3>{{ label }}</h3>
+    <div class="doc-table-wrap">
+      <table class="doc-table">
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            {% for cell in row %}
+            <td>{{ cell }}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  <div class="detail-section">
+    <h3>JSON 出力</h3>
+    <pre class="result-json">{{ record | tojson(indent=2) }}</pre>
+    <div class="export-actions">
+      <button class="btn btn-secondary btn-sm" onclick="downloadJson()">JSON でダウンロード</button>
+      <button class="btn btn-secondary btn-sm" onclick="downloadCsv()">CSV でダウンロード</button>
+    </div>
+  </div>
+
+  <div class="form-actions" style="margin-top:1.5rem;">
+    <button class="btn btn-danger"
+            onclick="deleteAndGoBack('{{ record.id }}')">この履歴を削除</button>
+  </div>
+</div>
+
+<script>
+const _record = {{ record | tojson }};
+
+function downloadJson() {
+  const blob = new Blob([JSON.stringify(_record, null, 2)], { type: 'application/json' });
+  _triggerDownload(blob, `${_record.title || 'result'}.json`);
+}
+
+function downloadCsv() {
+  const lines = [];
+  if (_record.data && Object.keys(_record.data).length) {
+    lines.push('フィールド名,値');
+    for (const [k, v] of Object.entries(_record.data)) {
+      lines.push(`${_csvEscape(k)},${_csvEscape(String(v ?? ''))}`);
+    }
+    lines.push('');
+  }
+  if (_record.tables) {
+    for (const [label, rows] of Object.entries(_record.tables)) {
+      lines.push(_csvEscape(label));
+      for (const row of rows) {
+        lines.push(row.map(c => _csvEscape(String(c ?? ''))).join(','));
+      }
+      lines.push('');
+    }
+  }
+  const bom = '\uFEFF';
+  const blob = new Blob([bom + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  _triggerDownload(blob, `${_record.title || 'result'}.csv`);
+}
+
+function _csvEscape(s) {
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+function _triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function deleteAndGoBack(id) {
+  if (!confirm('この履歴を削除しますか？')) return;
+  const res = await fetch(`/api/v1/intake/history/${id}`, { method: 'DELETE' });
+  if (res.ok) window.location.href = '/api/v1/intake/history';
+}
+</script>
+{% endblock %}
