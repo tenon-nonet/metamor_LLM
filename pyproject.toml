@@ -1,43 +1,58 @@
 [project]
 name = "metamor-llm"
-version = "0.1.0"
-description = "Local LLM core engine for metamor project suite"
+version = "0.2.0"
+description = "Local LLM-powered document intake library for the metamor project suite"
 requires-python = ">=3.11"
+readme = "README.md"
 dependencies = [
-    "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.30.0",
+    # コアライブラリ（FastAPI非依存）
     "langchain>=0.3.0",
     "langchain-ollama>=0.2.0",
-    "langchain-community>=0.3.0",
     "pydantic>=2.0.0",
-    "pydantic-settings>=2.0.0",
-    "httpx>=0.27.0",
-    # Document intake
+    # ドキュメントパーサー
     "pypdf>=4.0.0",
     "python-docx>=1.1.0",
     "openpyxl>=3.1.0",
     "python-pptx>=0.6.23",
     "pillow>=10.0.0",
-    "pytesseract>=0.3.10",
-    "python-multipart>=0.0.9",
-    "jinja2>=3.1.0",
-    "aiofiles>=23.0.0",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
+# Webアプリとして動かす場合
+web = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic-settings>=2.0.0",
+    "python-multipart>=0.0.9",
+    "jinja2>=3.1.0",
+    "aiofiles>=23.0.0",
     "httpx>=0.27.0",
-    "ruff>=0.6.0",
+    "langchain-community>=0.3.0",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["app"]
+packages = ["metamor_llm"]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+    "httpx>=0.27.0",
+    "ruff>=0.6.0",
+    # Web アプリ開発用
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic-settings>=2.0.0",
+    "python-multipart>=0.0.9",
+    "jinja2>=3.1.0",
+    "aiofiles>=23.0.0",
+    "langchain-community>=0.3.0",
+    "pytesseract>=0.3.10",
+]
 
 [tool.ruff]
 line-length = 88

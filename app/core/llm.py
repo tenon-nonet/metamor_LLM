@@ -1,3 +1,5 @@
+# metamor_llm ライブラリへの再エクスポート（後方互換）
+# 直接 LLM インスタンスが必要な場合は metamor_llm.intake._make_llm を使うこと
 from langchain_ollama import ChatOllama
 
 from app.core.config import settings
