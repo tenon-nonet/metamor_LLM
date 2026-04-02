@@ -1,20 +1,23 @@
-{# HTMX partial — swapped into #form-container after form submission #}
+{# フォーム送信完了後に #form-container へ挿入されるパーシャル #}
 <div class="result-card">
   <h2>送信完了</h2>
-  <p style="color:#555;margin-bottom:1rem;">以下の内容で受け付けました。</p>
+  <p style="color:var(--muted);margin-bottom:1rem;">
+    以下の内容で受け付けました。{% if record_id %}<span class="result-record-id">ID: {{ record_id }}</span>{% endif %}
+  </p>
 
   <pre class="result-json" id="result-json-output">{{ result | tojson(indent=2) }}</pre>
 
   <div class="export-actions">
     <button class="btn btn-secondary btn-sm" onclick="downloadJson()">JSON でダウンロード</button>
     <button class="btn btn-secondary btn-sm" onclick="downloadCsv()">CSV でダウンロード</button>
+    {% if record_id %}
+    <a href="/api/v1/intake/history/{{ record_id }}/export/xlsx"
+       class="btn btn-secondary btn-sm" download>Excel でダウンロード</a>
+    {% endif %}
   </div>
 
   <div class="result-actions" style="margin-top:1.25rem;">
-    <button class="btn btn-primary"
-            hx-get="/api/v1/intake/"
-            hx-target="#main-content"
-            hx-swap="innerHTML">新しい書類をアップロード</button>
+    <a href="/api/v1/intake/" class="btn btn-primary">新しい書類をアップロード</a>
     <a href="/api/v1/intake/history" class="btn btn-secondary">提出履歴を見る</a>
   </div>
 </div>
@@ -29,7 +32,6 @@ function downloadJson() {
 
 function downloadCsv() {
   const lines = [];
-  // フィールドデータ
   if (_resultData.data && Object.keys(_resultData.data).length) {
     lines.push('フィールド名,値');
     for (const [k, v] of Object.entries(_resultData.data)) {
@@ -37,7 +39,6 @@ function downloadCsv() {
     }
     lines.push('');
   }
-  // テーブルデータ
   if (_resultData.tables) {
     for (const [label, rows] of Object.entries(_resultData.tables)) {
       lines.push(_csvEscape(label));
@@ -47,7 +48,7 @@ function downloadCsv() {
       lines.push('');
     }
   }
-  const bom = '\uFEFF'; // Excel用BOM
+  const bom = '\uFEFF';
   const blob = new Blob([bom + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
   _triggerDownload(blob, `${_resultData.title || 'result'}.csv`);
 }

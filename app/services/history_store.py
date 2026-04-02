@@ -5,7 +5,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from app.db import AsyncSessionLocal, HistoryRow
 from app.api.schemas import StructuredOutput
@@ -32,12 +32,13 @@ async def save(output: StructuredOutput) -> str:
     return record_id
 
 
-async def list_all() -> list[dict]:
-    """保存済み履歴を提出日時の降順で返す。"""
+async def list_all(q: str | None = None) -> list[dict]:
+    """保存済み履歴を提出日時の降順で返す。q が指定された場合はタイトルで絞り込む。"""
     async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(HistoryRow).order_by(HistoryRow.submitted_at.desc())
-        )
+        stmt = select(HistoryRow).order_by(HistoryRow.submitted_at.desc())
+        if q:
+            stmt = stmt.where(HistoryRow.title.ilike(f"%{q}%"))
+        result = await session.execute(stmt)
         rows = result.scalars().all()
     return [r.to_dict() for r in rows]
 

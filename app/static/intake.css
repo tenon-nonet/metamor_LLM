@@ -935,6 +935,65 @@ legend { font-weight: 600; font-size: .9rem; padding: 0 .4rem; color: var(--acce
   color: var(--muted);
 }
 
+/* ===== 履歴検索フォーム ===== */
+.history-search-form {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.history-search-input {
+  flex: 1;
+  min-width: 180px;
+  padding: .5rem .75rem;
+  border: 1px solid var(--input-border);
+  border-radius: 5px;
+  font-size: .9rem;
+  background: var(--input-bg);
+  color: var(--fg);
+  transition: border-color .15s;
+}
+
+.history-search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--input-focus-shadow);
+}
+
+/* ===== 履歴管理セクション ===== */
+.history-admin-section {
+  margin-top: 2rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.history-admin-toggle {
+  font-size: .875rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.history-admin-toggle::marker,
+.history-admin-toggle::-webkit-details-marker { display: none; }
+
+.history-admin-toggle::before { content: '▶ '; font-size: .7rem; }
+details[open] .history-admin-toggle::before { content: '▼ '; }
+
+.history-admin-body {
+  margin-top: .75rem;
+  padding: .85rem 1rem;
+  background: var(--border-light);
+  border-radius: 6px;
+  font-size: .875rem;
+  color: var(--muted);
+}
+
+.history-admin-body p { margin-bottom: .75rem; }
+
 /* ===== 履歴詳細ページ ===== */
 .history-detail-page { max-width: 860px; margin: 0 auto; }
 
@@ -1091,6 +1150,14 @@ legend { font-weight: 600; font-size: .9rem; padding: 0 .4rem; color: var(--acce
 }
 
 .error-banner strong { display: block; margin-bottom: .25rem; }
+
+/* ===== 結果カード ===== */
+.result-record-id {
+  font-size: .78rem;
+  color: var(--muted-light);
+  margin-left: .5rem;
+  font-family: monospace;
+}
 
 /* ===== ダウンロードボタン群 ===== */
 .export-actions {

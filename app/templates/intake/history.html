@@ -6,18 +6,34 @@
 <div class="history-page">
   <div class="history-header">
     <h2>提出履歴</h2>
-    <p class="history-count">{{ records | length }} 件</p>
+    <p class="history-count">{{ records | length }} 件{% if q %} 「{{ q }}」で絞り込み{% endif %}</p>
   </div>
 
+  {# 検索フォーム #}
+  <form class="history-search-form" method="get" action="">
+    <input
+      type="search"
+      name="q"
+      value="{{ q }}"
+      placeholder="タイトルで検索..."
+      class="history-search-input"
+      autocomplete="off"
+    >
+    <button type="submit" class="btn btn-secondary btn-sm">検索</button>
+    {% if q %}
+    <a href="/api/v1/intake/history" class="btn btn-secondary btn-sm">クリア</a>
+    {% endif %}
+  </form>
+
   {% if records %}
-  <div class="history-list">
+  <div class="history-list" id="history-list">
     {% for rec in records %}
     <div class="history-card" id="hist-{{ rec.id }}">
       <div class="history-card-main">
         <div class="history-card-info">
           <span class="history-title">{{ rec.title }}</span>
           <span class="history-meta">
-            {{ rec.render_mode }}
+            {% if rec.render_mode == 'spreadsheet' %}📊 スプレッドシート{% else %}📄 書類{% endif %}
             &middot;
             {{ rec.submitted_at[:19].replace('T', ' ') }} UTC
           </span>
@@ -33,10 +49,29 @@
   </div>
   {% else %}
   <div class="history-empty">
+    {% if q %}
+    <p>「{{ q }}」に一致する履歴は見つかりませんでした。</p>
+    <a href="/api/v1/intake/history" class="btn btn-secondary" style="margin-top:1rem;">すべて表示</a>
+    {% else %}
     <p>まだ提出履歴はありません。</p>
     <a href="/api/v1/intake/" class="btn btn-primary" style="margin-top:1rem;">書類をアップロード</a>
+    {% endif %}
   </div>
   {% endif %}
+
+  {# キャッシュ管理 #}
+  <div class="history-admin-section">
+    <details>
+      <summary class="history-admin-toggle">管理</summary>
+      <div class="history-admin-body">
+        <p>解析キャッシュをクリアすると、次回同じファイルをアップロードした際に LLM が再解析します。</p>
+        <button class="btn btn-danger btn-sm" id="clear-cache-btn" onclick="clearCache()">
+          解析キャッシュをすべて削除
+        </button>
+        <span id="clear-cache-result" style="margin-left:.75rem;font-size:.875rem;"></span>
+      </div>
+    </details>
+  </div>
 </div>
 
 <script>
@@ -49,6 +84,23 @@ async function deleteRecord(id) {
     document.querySelector('.history-count').textContent = `${remaining} 件`;
     if (remaining === 0) location.reload();
   }
+}
+
+async function clearCache() {
+  if (!confirm('解析キャッシュをすべて削除しますか？\n次回同じファイルをアップロードすると再解析が実行されます。')) return;
+  const btn = document.getElementById('clear-cache-btn');
+  btn.disabled = true;
+  const res = await fetch('/api/v1/intake/cache', { method: 'DELETE' });
+  const result = document.getElementById('clear-cache-result');
+  if (res.ok) {
+    const d = await res.json();
+    result.textContent = `✓ ${d.deleted} 件削除しました`;
+    result.style.color = 'var(--accent)';
+  } else {
+    result.textContent = '削除に失敗しました';
+    result.style.color = '#ef4444';
+  }
+  btn.disabled = false;
 }
 </script>
 {% endblock %}

@@ -1,11 +1,12 @@
 import asyncio
 import hashlib
+import io
 import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
@@ -290,9 +291,9 @@ async def analyze_batch(
 # ===== 履歴 =====
 
 @intake_router.get("/history", response_class=HTMLResponse)
-async def history_page(request: Request):
-    records = await history_store.list_all()
-    return templates.TemplateResponse(request, "intake/history.html", {"records": records})
+async def history_page(request: Request, q: str | None = Query(None)):
+    records = await history_store.list_all(q=q)
+    return templates.TemplateResponse(request, "intake/history.html", {"records": records, "q": q or ""})
 
 
 @intake_router.get("/history/{record_id}", response_class=HTMLResponse)
@@ -308,6 +309,76 @@ async def delete_history_record(record_id: str):
     if not await history_store.delete(record_id):
         raise HTTPException(status_code=404, detail="Record not found.")
     return {"ok": True}
+
+
+@intake_router.get("/history/{record_id}/export/xlsx")
+async def export_history_xlsx(record_id: str):
+    """履歴レコードを Excel (.xlsx) としてダウンロードする。"""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+
+    record = await history_store.get(record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Record not found.")
+
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)  # デフォルトシートを削除
+
+    accent = "4F46E5"
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill("solid", fgColor=accent)
+
+    # ===== フィールドシート =====
+    if record.get("data"):
+        ws_fields = wb.create_sheet("フィールド")
+        ws_fields.append(["フィールド名", "値"])
+        for cell in ws_fields[1]:
+            cell.font = header_font
+            cell.fill = header_fill
+        for k, v in record["data"].items():
+            ws_fields.append([k, str(v) if v is not None else ""])
+        ws_fields.column_dimensions["A"].width = 28
+        ws_fields.column_dimensions["B"].width = 40
+
+    # ===== テーブルシート（テーブルごとに1シート）=====
+    if record.get("tables"):
+        for label, rows in record["tables"].items():
+            safe_name = label[:31].replace("/", "-").replace("\\", "-").replace("?", "").replace("*", "").replace("[", "").replace("]", "").replace(":", "")
+            ws = wb.create_sheet(safe_name or "テーブル")
+            for ri, row in enumerate(rows):
+                ws.append([str(c) if c is not None else "" for c in row])
+                if ri == 0:  # 先頭行をヘッダーとしてスタイル
+                    for cell in ws[1]:
+                        cell.font = header_font
+                        cell.fill = header_fill
+            for col in ws.columns:
+                ws.column_dimensions[col[0].column_letter].width = 20
+
+    if not wb.sheetnames:
+        ws = wb.create_sheet("データなし")
+        ws.append(["このレコードにはエクスポートするデータがありません"])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    safe_title = record["title"].replace("/", "-")[:50]
+    filename = f"{safe_title}.xlsx"
+
+    return Response(
+        content=buf.read(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ===== キャッシュ管理 =====
+
+@intake_router.delete("/cache")
+async def clear_cache():
+    """全解析キャッシュを削除する。"""
+    count = await cache_store.clear_all()
+    return {"ok": True, "deleted": count}
 
 
 # ===== テンプレート CRUD =====
