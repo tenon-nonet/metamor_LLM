@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = 8000
 
+    # DB設定（DATABASE_URLで切り替え: sqlite+aiosqlite / postgresql+asyncpg）
+    database_url: str = "sqlite+aiosqlite:///data/metamor.db"
+
+    # キャッシュ設定
+    cache_ttl_hours: int = 24  # 0 で無期限
+
     # 書類取り込み設定
     upload_dir: str = "uploads"
     templates_dir: str = "data/templates"

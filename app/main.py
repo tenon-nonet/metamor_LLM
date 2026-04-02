@@ -8,18 +8,23 @@ from fastapi.staticfiles import StaticFiles
 from app.api.intake_routes import intake_router
 from app.api.routes import router
 from app.core.config import settings
+from app.db import init_db
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # データディレクトリ作成
     Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
+    Path("data").mkdir(exist_ok=True)
+    # DB テーブル初期化
+    await init_db()
     yield
 
 
 app = FastAPI(
     title=settings.app_name,
     description="Local LLM core engine — REST API powered by Ollama",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 

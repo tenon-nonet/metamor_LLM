@@ -1,27 +1,19 @@
-"""ファイルベースのテンプレート保存・管理サービス。
-各テンプレートは data/templates/<uuid>.json として保存される。
-"""
+"""テンプレートのDB保存・管理サービス。"""
 
 import json
 import logging
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 
-from app.api.schemas import DocumentAnalysis, DocumentTemplate, TemplateSection
-from app.core.config import settings
+from sqlalchemy import delete, select
+
+from app.db import AsyncSessionLocal, TemplateRow
+from metamor_llm.models import DocumentAnalysis, DocumentTemplate, TemplateSection
 
 logger = logging.getLogger(__name__)
 
 
-def _dir() -> Path:
-    d = Path(settings.templates_dir)
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def _to_template_sections(analysis: DocumentAnalysis) -> list[TemplateSection]:
-    """DocumentAnalysis からテンプレート用のセクション（値なし）を生成する。"""
+def _to_template_sections(analysis: DocumentAnalysis) -> list[dict]:
     sections = []
     for s in analysis.sections:
         if s.type == "fields":
@@ -29,54 +21,64 @@ def _to_template_sections(analysis: DocumentAnalysis) -> list[TemplateSection]:
                 {"name": f.name, "label": f.label, "type": f.type, "required": f.required}
                 for f in s.items
             ]
-            sections.append(TemplateSection(type="fields", label=s.label, items=items))
+            sections.append({"type": "fields", "label": s.label, "items": items, "headers": []})
         elif s.type == "table":
-            sections.append(TemplateSection(type="table", label=s.label, headers=s.headers))
+            sections.append({"type": "table", "label": s.label, "items": [], "headers": s.headers})
         elif s.type == "text":
-            sections.append(TemplateSection(type="text", label=s.label))
+            sections.append({"type": "text", "label": s.label, "items": [], "headers": []})
     return sections
 
 
-def save(name: str, analysis: DocumentAnalysis) -> DocumentTemplate:
-    """DocumentAnalysis を値なしのテンプレートとして保存する。"""
-    template = DocumentTemplate(
-        id=str(uuid.uuid4()),
-        name=name,
-        created_at=datetime.now(timezone.utc),
-        title=analysis.title,
-        sections=_to_template_sections(analysis),
+def _row_to_model(row: TemplateRow) -> DocumentTemplate:
+    sections_data = json.loads(row.sections_json)
+    return DocumentTemplate(
+        id=row.id,
+        name=row.name,
+        title=row.title,
+        created_at=row.created_at,
+        sections=[TemplateSection(**s) for s in sections_data],
     )
-    path = _dir() / f"{template.id}.json"
-    path.write_text(template.model_dump_json(), encoding="utf-8")
-    return template
 
 
-def list_all() -> list[DocumentTemplate]:
-    """保存済みテンプレートを作成日時の降順で返す。"""
-    templates = []
-    for path in _dir().glob("*.json"):
-        try:
-            templates.append(DocumentTemplate.model_validate_json(path.read_text(encoding="utf-8")))
-        except Exception:
-            logger.warning("テンプレートファイルの読み込みに失敗しました: %s", path)
-            continue
-    return sorted(templates, key=lambda t: t.created_at, reverse=True)
+async def save(name: str, analysis: DocumentAnalysis) -> DocumentTemplate:
+    template_id = str(uuid.uuid4())
+    sections = _to_template_sections(analysis)
+    async with AsyncSessionLocal() as session:
+        row = TemplateRow(
+            id=template_id,
+            name=name,
+            title=analysis.title,
+            sections_json=json.dumps(sections, ensure_ascii=False),
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(row)
+        await session.commit()
+        await session.refresh(row)
+    return _row_to_model(row)
 
 
-def get(template_id: str) -> DocumentTemplate | None:
-    path = _dir() / f"{template_id}.json"
-    if not path.exists():
+async def list_all() -> list[DocumentTemplate]:
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(TemplateRow).order_by(TemplateRow.created_at.desc())
+        )
+        rows = result.scalars().all()
+    return [_row_to_model(r) for r in rows]
+
+
+async def get(template_id: str) -> DocumentTemplate | None:
+    async with AsyncSessionLocal() as session:
+        row = await session.get(TemplateRow, template_id)
+    if row is None:
         return None
-    try:
-        return DocumentTemplate.model_validate_json(path.read_text(encoding="utf-8"))
-    except Exception:
-        logger.warning("テンプレートファイルの読み込みに失敗しました: %s", path)
-        return None
+    return _row_to_model(row)
 
 
-def delete(template_id: str) -> bool:
-    path = _dir() / f"{template_id}.json"
-    if path.exists():
-        path.unlink()
-        return True
-    return False
+async def delete_template(template_id: str) -> bool:
+    async with AsyncSessionLocal() as session:
+        row = await session.get(TemplateRow, template_id)
+        if row is None:
+            return False
+        await session.delete(row)
+        await session.commit()
+    return True
