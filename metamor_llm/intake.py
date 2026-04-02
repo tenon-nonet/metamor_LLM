@@ -21,63 +21,23 @@ logger = logging.getLogger(__name__)
 
 # ===== プロンプトテンプレート =====
 
-_SCHEMA_TEMPLATE = """\
-{
-  "title": "string",
-  "sections": [
-    {
-      "type": "fields",
-      "label": "string or null",
-      "items": [
-        {"name": "snake_case_key", "label": "Human readable label",
-         "type": "text|number|email|date|textarea|phone",
-         "value": "extracted value or null", "required": false}
-      ]
-    },
-    {
-      "type": "table",
-      "label": "string or null",
-      "headers": ["Column 1", "Column 2"],
-      "rows": [["row1col1", "row1col2"], ["row2col1", "row2col2"]]
-    },
-    {
-      "type": "text",
-      "label": null,
-      "content": "Free text content"
-    }
-  ]
-}"""
+# JSON スキーマは Ollama の format="json" モードと組み合わせて使う
+# format="json" により余分なマークダウンフェンス・説明文が生成されない
+_SCHEMA_COMPACT = '{"title":"str","sections":[{"type":"fields","label":"str|null","items":[{"name":"snake_key","label":"str","type":"text|number|email|date|textarea|phone","value":"str|null","required":false}]},{"type":"table","label":"str|null","headers":["col1"],"rows":[["v1"]]},{"type":"text","label":"str|null","content":"str"}]}'
 
-_COMMON_RULES = """\
-- Preserve ALL tables as "table" sections with full rows
-- Extract ALL key-value pairs as "fields" sections
-- Use "textarea" for multi-line text fields
-- Dates must be YYYY-MM-DD format
-- "name" must be unique snake_case (letters, digits, underscores, starts with letter)
-- Output only the raw JSON object, nothing else"""
+_COMMON_RULES = "tables→table sections(full rows); key-value→fields sections; multi-line→textarea; dates→YYYY-MM-DD; name=unique snake_case"
 
-DOCUMENT_SYSTEM_PROMPT = f"""You are a business document analyzer. Extract the complete structure and content of the document.
+DOCUMENT_SYSTEM_PROMPT = (
+    "Business document analyzer. Extract complete structure and all content.\n"
+    f"Output JSON only. Schema: {_SCHEMA_COMPACT}\n"
+    f"Rules: {_COMMON_RULES}; multiple logical sections → multiple entries."
+)
 
-Return ONLY a valid JSON object. No markdown, no explanation, no code fences.
-
-Required structure:
-{_SCHEMA_TEMPLATE}
-
-Rules:
-{_COMMON_RULES}
-- If the document has multiple logical sections, create multiple section entries"""
-
-VISION_PROMPT = f"""You are a business document digitizer. Analyze this document image and extract its complete structure, layout, and all text content including handwriting.
-
-Return ONLY a valid JSON object. No markdown, no explanation, no code fences.
-
-Required structure:
-{_SCHEMA_TEMPLATE}
-
-Rules:
-{_COMMON_RULES}
-- Read ALL text visible in the image including handwriting
-- Extract form fields and their filled values"""
+VISION_PROMPT = (
+    "Business document digitizer. Extract all text (including handwriting), form fields, tables.\n"
+    f"Output JSON only. Schema: {_SCHEMA_COMPACT}\n"
+    f"Rules: {_COMMON_RULES}; read ALL visible text."
+)
 
 
 # ===== ユーティリティ =====
@@ -116,8 +76,17 @@ async def _invoke_with_retry(llm: ChatOllama, messages: list, cfg: IntakeConfig)
     raise last_exc
 
 
-def _make_llm(url: str, model: str, temperature: float) -> ChatOllama:
-    return ChatOllama(base_url=url, model=model, temperature=temperature)
+def _make_llm(url: str, model: str, temperature: float, cfg: IntakeConfig) -> ChatOllama:
+    """ChatOllama インスタンスを生成する。format="json" で JSON 出力を強制。"""
+    return ChatOllama(
+        base_url=url,
+        model=model,
+        temperature=temperature,
+        format="json",
+        num_predict=cfg.num_predict,
+        num_ctx=cfg.num_ctx,
+        keep_alive=cfg.keep_alive,
+    )
 
 
 def _build_field_list(template: DocumentTemplate) -> str:
@@ -193,7 +162,7 @@ async def analyze(
         return await _extract_values_with_template(text=text, template=template, cfg=cfg)
 
     logger.info("LLM でテキスト書類を解析中: %s", filename)
-    llm = _make_llm(cfg.ollama_url, cfg.model, cfg.llm_temperature)
+    llm = _make_llm(cfg.ollama_url, cfg.model, cfg.llm_temperature, cfg)
     response = await _invoke_with_retry(llm, [
         SystemMessage(content=DOCUMENT_SYSTEM_PROMPT),
         HumanMessage(content=f"Document content:\n\n{text}"),
@@ -208,7 +177,7 @@ async def _analyze_with_vision(
     template: DocumentTemplate | None = None,
 ) -> DocumentAnalysis:
     b64 = base64.b64encode(image_bytes).decode()
-    llm = _make_llm(cfg.ollama_url, cfg.vision_model, cfg.template_temperature)
+    llm = _make_llm(cfg.ollama_url, cfg.vision_model, cfg.template_temperature, cfg)
 
     if template:
         field_list = _build_field_list(template)
@@ -254,7 +223,7 @@ async def _extract_values_with_template(
         f"For tables, use the table label as key and return rows as list of lists."
     )
     logger.info("テンプレート「%s」で値を抽出中", template.name)
-    llm = _make_llm(cfg.ollama_url, cfg.model, cfg.template_temperature)
+    llm = _make_llm(cfg.ollama_url, cfg.model, cfg.template_temperature, cfg)
     response = await _invoke_with_retry(llm, [
         SystemMessage(content=system),
         HumanMessage(content=user),

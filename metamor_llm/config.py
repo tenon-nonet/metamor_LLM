@@ -26,8 +26,8 @@ class IntakeConfig:
     vision_max_image_side: int = 1500
     """Vision LLM 送信前に画像をリサイズする最長辺（px）。"""
 
-    llm_temperature: float = 0.7
-    """通常テキスト解析の LLM 温度パラメータ。"""
+    llm_temperature: float = 0.1
+    """通常テキスト解析の LLM 温度パラメータ。JSON 抽出には低い値（0.1）が安定。"""
 
     template_temperature: float = 0.1
     """テンプレートを使った値抽出時の LLM 温度パラメータ（低い方が安定）。"""
@@ -37,3 +37,12 @@ class IntakeConfig:
 
     retry_delay: float = 1.0
     """リトライ初回待機秒数（以降は倍増）。"""
+
+    num_predict: int = 4096
+    """LLM が生成する最大トークン数。-1 で無制限。大きすぎると遅くなるため制限推奨。"""
+
+    num_ctx: int = 8192
+    """LLM のコンテキストウィンドウサイズ（トークン）。大きいほど遅い。"""
+
+    keep_alive: str = "10m"
+    """Ollama がモデルをメモリに保持する時間。"0" で即アンロード、"-1" で常駐。"""

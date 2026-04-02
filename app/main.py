@@ -1,6 +1,9 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -10,6 +13,30 @@ from app.api.routes import router
 from app.core.config import settings
 from app.db import init_db
 
+logger = logging.getLogger(__name__)
+
+
+async def _warmup_models() -> None:
+    """起動時に Ollama モデルをメモリへ事前ロードする。
+
+    /api/generate に空プロンプトを送ることで Ollama がモデルをロードする。
+    失敗してもアプリ起動は継続する。
+    """
+    async def _ping(model: str) -> None:
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                await client.post(
+                    f"{settings.ollama_base_url}/api/generate",
+                    json={"model": model, "prompt": "", "stream": False,
+                          "keep_alive": settings.llm_keep_alive},
+                )
+            logger.info("モデルウォームアップ完了: %s", model)
+        except Exception as exc:
+            logger.warning("モデルウォームアップ失敗 (%s): %s", model, exc)
+
+    models = list({settings.ollama_model, settings.vision_model})
+    await asyncio.gather(*[_ping(m) for m in models])
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -18,6 +45,8 @@ async def lifespan(app: FastAPI):
     Path("data").mkdir(exist_ok=True)
     # DB テーブル初期化
     await init_db()
+    # Ollama モデルをバックグラウンドでウォームアップ
+    asyncio.create_task(_warmup_models())
     yield
 
 

@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     intake_max_text_chars: int = 12000
     tesseract_cmd: str = "tesseract"
 
+    # LLM速度チューニング
+    llm_num_predict: int = 4096   # 最大出力トークン数（-1で無制限）
+    llm_num_ctx: int = 8192       # コンテキストウィンドウサイズ
+    llm_keep_alive: str = "10m"   # Ollamaモデルのメモリ保持時間
+
     # Webhook設定
     webhook_url: str | None = None
     webhook_secret: str | None = None  # X-Webhook-Secret ヘッダー用
@@ -48,6 +53,9 @@ class Settings(BaseSettings):
             vision_model=self.vision_model,
             max_text_chars=self.intake_max_text_chars,
             vision_max_image_side=self.vision_max_image_side,
+            num_predict=self.llm_num_predict,
+            num_ctx=self.llm_num_ctx,
+            keep_alive=self.llm_keep_alive,
         )
 
 
